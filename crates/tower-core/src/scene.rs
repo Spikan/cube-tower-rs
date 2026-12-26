@@ -122,6 +122,11 @@ impl Scene3D {
             let wz = pos.y as f32;
             let wy = tile_top_y(tile.height);
 
+            let is_guide = game.phase == Phase::Build
+                && game.wave == 0
+                && game.towers.is_empty()
+                && game.selected_tile.is_none()
+                && *pos == GridPos::new(2, -1);
             let is_selected = game.selected_tile == Some(*pos)
                 && matches!(game.phase, Phase::Build | Phase::Wave);
             let is_hover = game.hover_tile == Some(*pos)
@@ -134,6 +139,9 @@ impl Scene3D {
                 } else {
                     [0.12, 0.44, 0.56]
                 };
+            } else if is_guide {
+                let p = (game.time * 3.4).sin() * 0.5 + 0.5;
+                em = [0.35 + p * 0.30, 0.28 + p * 0.22, 0.06];
             } else if is_hover {
                 let buildable = (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
                     && !game.towers.iter().any(|t| t.pos == *pos);
@@ -340,6 +348,51 @@ impl Scene3D {
                     3.2,
                     col,
                     1.6 + pulse * 0.6,
+                );
+            }
+        }
+
+        // 2C. First-time Wave 0 subtle golden pulse on ONE prime starter plateau so player immediately knows where to click!
+        if game.phase == Phase::Build && game.wave == 0 && game.towers.is_empty() && game.selected_tile.is_none() {
+            let guide_pos = GridPos::new(2, -1);
+            if let Some(tile) = game.tiles.get(&guide_pos) {
+                let pulse = (game.time * 3.4).sin() * 0.5 + 0.5;
+                let wy = tile_top_y(tile.height) + 0.04;
+                let rad = 0.42 + pulse * 0.12;
+                let gm = Mat4::trs(
+                    Vec3::new(guide_pos.x as f32, wy, guide_pos.y as f32),
+                    0.0,
+                    0.0,
+                    0.0,
+                    Vec3::new(rad, 1.0, rad),
+                );
+                self.push_inst(
+                    MeshId::RangeRing,
+                    gm,
+                    [1.0, 0.86, 0.30, 1.0],
+                    [1.2 + pulse * 0.8, 0.95 + pulse * 0.5, 0.20],
+                    0.15,
+                );
+                // Floating golden beacon crystal hovering cleanly above the recommended starter plateau
+                let pm = Mat4::trs(
+                    Vec3::new(guide_pos.x as f32, wy + 0.38 + pulse * 0.14, guide_pos.y as f32),
+                    game.time * 2.2,
+                    0.0,
+                    0.0,
+                    Vec3::new(0.36, 0.36, 0.36),
+                );
+                self.push_inst(
+                    MeshId::ProjectileShard,
+                    pm,
+                    [1.0, 0.88, 0.32, 1.0],
+                    [1.6 + pulse * 0.6, 1.2 + pulse * 0.4, 0.25],
+                    0.1,
+                );
+                self.push_light(
+                    Vec3::new(guide_pos.x as f32, wy + 0.65, guide_pos.y as f32),
+                    2.8,
+                    [1.0, 0.84, 0.28],
+                    1.2 + pulse * 0.6,
                 );
             }
         }

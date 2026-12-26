@@ -52,12 +52,24 @@ fn main() {
             "/tower_web.wasm" => "tower_web.wasm",
             _ => clean.trim_start_matches('/'),
         };
+        if rel.contains("..") {
+            let _ = stream.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
+            continue;
+        }
         let file_path = root.join(rel);
         if let Ok(bytes) = fs::read(&file_path) {
             let mime = if rel.ends_with(".wasm") {
                 "application/wasm"
             } else if rel.ends_with(".html") {
                 "text/html; charset=utf-8"
+            } else if rel.ends_with(".mp3") {
+                "audio/mpeg"
+            } else if rel.ends_with(".ogg") {
+                "audio/ogg"
+            } else if rel.ends_with(".wav") {
+                "audio/wav"
+            } else if rel.ends_with(".js") {
+                "text/javascript; charset=utf-8"
             } else {
                 "application/octet-stream"
             };

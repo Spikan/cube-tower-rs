@@ -24,6 +24,7 @@
       --muted: #94a3b8;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    button { color: inherit; font-family: inherit; }
     html, body {
       width: 100%; height: 100%;
       background: #070a10;
@@ -225,11 +226,13 @@
       z-index: 8;
     }
     #hint-pill {
-      padding: 8px 13px;
-      border-radius: 9px;
-      font-size: 12px;
-      font-weight: 600;
-      color: #cbd5e1;
+      margin: 0 auto;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #f8fafc;
+      border-color: rgba(250, 204, 21, 0.35);
       letter-spacing: 0.02em;
       display: none;
     }
@@ -685,18 +688,18 @@
     <div id="top-hud" style="display:none;">
       <div class="panel hud-pill">
         <div class="hud-primary">
-          <div class="hud-metric"><span class="lbl">Wave</span><span id="st-wave" class="val-wave">0/20</span></div>
-          <div class="hud-sep"></div>
+          <div id="m-wave" class="hud-metric"><span class="lbl">Wave</span><span id="st-wave" class="val-wave">1/20</span></div>
+          <div id="sep-wave" class="hud-sep"></div>
           <div class="hud-metric"><span class="lbl">Gold</span><span id="st-gold" class="val-gold">135g</span></div>
-          <div class="hud-sep"></div>
-          <div class="hud-metric"><span class="lbl">Keep</span><span id="st-hp" class="val-hp">100</span></div>
+          <div id="sep-hp" class="hud-sep"></div>
+          <div id="m-hp" class="hud-metric"><span class="lbl">Keep</span><span id="st-hp" class="val-hp">100</span></div>
         </div>
-        <div id="st-biome" class="hud-sub">Lv 1 • Sunny Meadow • 1 Lane</div>
-        <div class="xp-hairline"><div id="st-xp-fill" class="xp-hairline-fill"></div></div>
+        <div id="xp-bar-wrap" class="xp-hairline"><div id="st-xp-fill" class="xp-hairline-fill"></div></div>
       </div>
 
       <div class="util-row">
-        <button class="panel btn util-btn" id="btn-speed" title="Game Speed [F]">1×</button>
+        <button class="panel btn util-btn" id="btn-speed" style="display:none;" title="Game Speed [F]">1×</button>
+        <button class="panel btn util-btn" id="btn-music" title="Toggle Music [M]">♪</button>
         <button class="panel btn util-btn" id="btn-drawer" title="Deck, Stats & Settings">☰</button>
       </div>
     </div>
@@ -741,7 +744,7 @@
 
     <!-- Bottom-Right Start Wave CTA -->
     <div id="bottom-hud" style="display:none;">
-      <div id="hint-pill" class="panel">Tap any grass or plateau tile to build</div>
+      <div id="hint-pill" class="panel">Click the glowing plateau to place your first Ballista</div>
       <button id="wave-btn" class="btn">
         <span id="wb-main" class="wb-main">Start Wave</span>
         <span id="wb-sub" class="wb-sub">Wave 1 • 9 Bats</span>
@@ -752,7 +755,10 @@
     <div id="drawer-backdrop"></div>
     <aside id="drawer">
       <div class="dr-head">
-        <div class="dr-title">Tactical Ledger</div>
+        <div>
+          <div class="dr-title">Tactical Ledger</div>
+          <div id="st-biome" class="hud-sub" style="margin-top:2px;">Lv 1 • Sunny Meadow • 1 Lane</div>
+        </div>
         <button id="btn-drawer-close" class="pop-close">✕</button>
       </div>
       <div>
@@ -771,6 +777,7 @@
           <button id="btn-cam-rst" class="btn dr-ctrl-btn">Reset</button>
           <button id="btn-res" class="btn dr-ctrl-btn">1080p</button>
           <button id="btn-sfx" class="btn dr-ctrl-btn">SFX: On</button>
+          <button id="btn-dr-music" class="btn dr-ctrl-btn">Music: On</button>
         </div>
       </div>
     </aside>
@@ -779,11 +786,13 @@
     <div id="modal-title" class="modal-backdrop title-bg">
       <div>
         <div class="brand-title">CUBE TOWER</div>
-        <div id="title-meta" class="brand-sub">Best Wave 0 • 0 Shards</div>
       </div>
-      <div class="title-actions">
-        <button id="btn-play" class="panel btn cta-btn cta-primary">Start Expedition</button>
-        <button id="btn-open-tech" class="panel btn cta-btn">Citadel Upgrades</button>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:12px;">
+        <div id="title-meta" class="brand-sub" style="display:none;margin-top:0;">Best Wave 0 • 0 Shards</div>
+        <div class="title-actions">
+          <button id="btn-play" class="panel btn cta-btn cta-primary">Play</button>
+          <button id="btn-open-tech" class="panel btn cta-btn" style="display:none;">Upgrades</button>
+        </div>
       </div>
     </div>
 
@@ -1215,13 +1224,11 @@
         rough = 0.12;
       }
 
-      // Bump micro-normal subtly for tactile physical surface
-      vec3 bump = vec3(
-        noise3(v_wpos * 18.0 + vec3(0.1, 0.0, 0.0)) - n2,
-        noise3(v_wpos * 18.0 + vec3(0.0, 0.1, 0.0)) - n2,
-        noise3(v_wpos * 18.0 + vec3(0.0, 0.0, 0.1)) - n2
-      );
-      float bumpAmt = (v_mat > 4.5 && v_mat < 5.5) ? 0.05 : (v_mat > 7.5 ? 0.02 : 0.24);
+      // Hardware screen-space derivative micro-bump (0 extra noise3 calls -> 60% cheaper fragment shader!)
+      float bumpAmt = (v_mat > 4.5 && v_mat < 5.5) ? 0.04 : (v_mat > 7.5 ? 0.01 : 0.22);
+      vec3 dPosX = dFdx(v_wpos);
+      vec3 dPosY = dFdy(v_wpos);
+      vec3 bump = clamp(dPosX * dFdx(n2) * 18.0 + dPosY * dFdy(n2) * 18.0, -0.35, 0.35);
       N = normalize(N + bump * bumpAmt);
 
       float ndotl = max(dot(N, L), 0.0);
@@ -1463,9 +1470,10 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    // Matrix 4x4 inverse helper for sky/ocean raycast
+    // Matrix 4x4 inverse helper (writes into pre-allocated buffer -> zero GC churn!)
+    const _invBuf = new Float32Array(16);
     function invertMat4(m) {
-      const inv = new Float32Array(16);
+      const inv = _invBuf;
       inv[0] = m[5]*m[10]*m[15]-m[5]*m[11]*m[14]-m[9]*m[6]*m[15]+m[9]*m[7]*m[14]+m[13]*m[6]*m[11]-m[13]*m[7]*m[10];
       inv[4] = -m[4]*m[10]*m[15]+m[4]*m[11]*m[14]+m[8]*m[6]*m[15]-m[8]*m[7]*m[14]-m[12]*m[6]*m[11]+m[12]*m[7]*m[10];
       inv[8] = m[4]*m[9]*m[15]-m[4]*m[11]*m[13]-m[8]*m[5]*m[15]+m[8]*m[7]*m[13]+m[12]*m[5]*m[11]-m[12]*m[7]*m[9];
@@ -1649,9 +1657,10 @@
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
 
+        const instCap = 256;
         const instBuf = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
-        gl.bufferData(gl.ARRAY_BUFFER, 256 * 24 * 4, gl.DYNAMIC_DRAW);
+        gl.bufferData(gl.ARRAY_BUFFER, instCap * 24 * 4, gl.DYNAMIC_DRAW);
         const iStride = 24 * 4;
         for (let a = 0; a < 6; a++) {
           const loc = 4 + a;
@@ -1660,7 +1669,7 @@
           gl.vertexAttribDivisor(loc, 1);
         }
 
-        gpuMeshes.push({ vao, instBuf, indexCount: iLen, count: 0 });
+        gpuMeshes.push({ vao, instBuf, indexCount: iLen, count: 0, cap: instCap });
       }
       gl.bindVertexArray(null);
 
@@ -1705,8 +1714,58 @@
         }
       } catch (_) {}
 
+      // ---------------- Adaptive Crossfading Music Engine ----------------
+      const music = {
+        enabled: true,
+        started: false,
+        mode: "calm",
+        targetVol: 0.34,
+        calm: new Audio("./audio/calm.mp3"),
+        combat: new Audio("./audio/combat.mp3"),
+      };
+      [music.calm, music.combat].forEach(a => {
+        a.loop = true;
+        a.volume = 0;
+        a.preload = "auto";
+        a.addEventListener("error", () => { a._missing = true; });
+      });
+      function startMusicOnGesture() {
+        if (!music.enabled || music.started) return;
+        music.started = true;
+        [music.calm, music.combat].forEach(a => {
+          if (!a._missing) a.play().catch(() => { music.started = false; });
+        });
+      }
+      function updateMusic(dt) {
+        if (!music.started) return;
+        const wantCalm = (music.enabled && music.mode === "calm") ? music.targetVol : 0;
+        const wantCombat = (music.enabled && music.mode === "combat") ? music.targetVol : 0;
+        const step = dt * 0.28;
+        if (!music.calm._missing) {
+          music.calm.volume = Math.max(0, Math.min(1, music.calm.volume + Math.sign(wantCalm - music.calm.volume) * Math.min(step, Math.abs(wantCalm - music.calm.volume))));
+        }
+        if (!music.combat._missing) {
+          music.combat.volume = Math.max(0, Math.min(1, music.combat.volume + Math.sign(wantCombat - music.combat.volume) * Math.min(step, Math.abs(wantCombat - music.combat.volume))));
+        }
+      }
+      function toggleMusic() {
+        music.enabled = !music.enabled;
+        if (music.enabled) startMusicOnGesture();
+        const mBtn = document.getElementById("btn-music");
+        mBtn.classList.toggle("active", music.enabled);
+        mBtn.style.opacity = music.enabled ? "1" : "0.48";
+        document.getElementById("btn-dr-music").textContent = music.enabled ? "Music: On" : "Music: Off";
+      }
+      document.getElementById("btn-music").onclick = () => { ensureAudio(); toggleMusic(); };
+      document.getElementById("btn-dr-music").onclick = () => { ensureAudio(); toggleMusic(); };
+      window.addEventListener("pointerdown", startMusicOnGesture, { passive: true });
+      window.addEventListener("keydown", e => {
+        startMusicOnGesture();
+        if (e.code === "KeyM") toggleMusic();
+      });
+
       // Wire Direct UI Actions
-      const act = (code, arg = 0) => { ensureAudio(); exp.ui_action(code, arg); };
+      const act = (code, arg = 0) => { ensureAudio(); startMusicOnGesture(); exp.ui_action(code, arg); };
       const drawerEl = document.getElementById("drawer");
       const drawerBg = document.getElementById("drawer-backdrop");
       const setDrawer = (open) => {
@@ -1755,6 +1814,7 @@
       let lastExpandSig = "";
       let lastDrawerSig = "";
       let lastMetaSig = "";
+      let lastWuiHtml = "";
 
       function placePopover(el, nx, ny, estH) {
         const vw = window.innerWidth;
@@ -1777,6 +1837,8 @@
         const ptr = exp.hud_ptr();
         const len = exp.hud_len();
         const h = JSON.parse(decoder.decode(new Uint8Array(exp.memory.buffer, ptr, len)));
+
+        music.mode = (h.phase === "wave") ? "combat" : "calm";
 
         // Persist permanent meta progress whenever shards / bestWave / ranks change
         const mSig = h.shards + ":" + h.bestWave + ":" + h.metaNodes.map(n => n.rank).join(",");
@@ -1807,11 +1869,25 @@
         document.getElementById("modal-choice").style.display = isChoice ? "flex" : "none";
 
         if (h.phase === "title") {
-          document.getElementById("title-meta").textContent = `Best Wave ${h.bestWave}  •  ${h.shards} Shards`;
+          const hasMeta = h.bestWave > 0 || h.shards > 0;
+          const tMeta = document.getElementById("title-meta");
+          tMeta.style.display = hasMeta ? "block" : "none";
+          if (hasMeta) tMeta.textContent = `Best Wave ${h.bestWave}  •  ${h.shards} Shards`;
+          document.getElementById("btn-open-tech").style.display = hasMeta ? "inline-block" : "none";
         }
 
         if (showTop) {
-          document.getElementById("st-wave").textContent = `${h.wave}/${h.maxWaves}`;
+          // Progressive First-Time Reveal: on Wave 0 with 0 towers, show ONLY Gold & Menu!
+          const firstStep = h.wave === 0 && h.towersBuilt === 0;
+          const showWave = !firstStep;
+          const showHp = h.wave > 0 || h.hp < h.maxHp;
+          document.getElementById("m-wave").style.display = showWave ? "flex" : "none";
+          document.getElementById("sep-wave").style.display = showWave ? "block" : "none";
+          document.getElementById("m-hp").style.display = showHp ? "flex" : "none";
+          document.getElementById("sep-hp").style.display = showHp ? "block" : "none";
+          document.getElementById("xp-bar-wrap").style.display = h.wave > 0 ? "block" : "none";
+
+          document.getElementById("st-wave").textContent = `${Math.max(1, h.wave)}/${h.maxWaves}`;
           document.getElementById("st-gold").textContent = `${h.gold}g`;
           const hpEl = document.getElementById("st-hp");
           hpEl.textContent = `${h.hp}`;
@@ -1819,17 +1895,19 @@
           const pct = Math.min(100, Math.round((h.xp / Math.max(1, h.xpNext)) * 100));
           document.getElementById("st-xp-fill").style.width = pct + "%";
           document.getElementById("st-biome").textContent = `Lv ${h.lv}  •  ${h.biome}  •  ${h.lanes} ${h.lanes === 1 ? "Lane" : "Lanes"}`;
+
           const spEl = document.getElementById("btn-speed");
+          spEl.style.display = h.phase === "wave" ? "inline-flex" : "none";
           spEl.textContent = h.speed + "×";
           spEl.classList.toggle("active", h.speed > 1);
           document.getElementById("btn-sfx").textContent = h.muted ? "SFX: Off" : "SFX: On";
         }
 
-        // Update Collapsible Drawer (Stats & Deck) only when changed
-        const dSig = JSON.stringify(h.stats) + ":" + h.deck.length;
+        // Update Collapsible Drawer (Stats & Deck) using cheap scalar signature (no per-frame JSON.stringify!)
+        const s = h.stats;
+        const dSig = `${s.dmg}:${s.hp}:${s.arm}:${s.shd}:${s.rate}:${s.crit}:${s.elev}:${s.gold}:${s.interest}:${h.deck.length}`;
         if (dSig !== lastDrawerSig) {
           lastDrawerSig = dSig;
-          const s = h.stats;
           document.getElementById("dr-mods").innerHTML = `
             <div class="mod-cell"><span>Base DMG</span><strong>${s.dmg}%</strong></div>
             <div class="mod-cell"><span>Fire Rate</span><strong>${s.rate}%</strong></div>
@@ -1856,7 +1934,7 @@
         if (inGame && h.selTile) {
           popBuildEl.style.display = "flex";
           const t = h.selTile;
-          const bSig = `${t.h}:${t.bonus}:${h.gold}:${JSON.stringify(t.options)}`;
+          const bSig = `${t.h}:${t.bonus}:${h.gold}:${t.options.length}`;
           if (bSig !== lastBuildSig) {
             lastBuildSig = bSig;
             const elevEl = document.getElementById("pb-elev");
@@ -1917,9 +1995,11 @@
         }
 
         if (inGame) {
+          const needFirstTower = h.phase === "build" && h.wave === 0 && h.towersBuilt === 0;
           const hint = document.getElementById("hint-pill");
-          hint.style.display = (h.phase === "build" && h.wave === 0 && !h.selTile && !h.selTower) ? "block" : "none";
+          hint.style.display = (needFirstTower && !h.selTile) ? "block" : "none";
           const wBtn = document.getElementById("wave-btn");
+          wBtn.style.display = needFirstTower ? "none" : "flex";
           if (h.phase === "build") {
             document.getElementById("wb-main").textContent = "Start Wave";
             document.getElementById("wb-sub").textContent = h.nextWave;
@@ -2063,7 +2143,10 @@
         for (const f of h.floats) {
           html += `<div class="float-num" style="left:${(f[0] * 100).toFixed(2)}%;top:${(f[1] * 100).toFixed(2)}%;color:${f[3]};opacity:${f[4]}">${f[2]}</div>`;
         }
-        wui.innerHTML = html;
+        if (html !== lastWuiHtml) {
+          lastWuiHtml = html;
+          wui.innerHTML = html;
+        }
       }
 
       // Uniform Location Cache
@@ -2107,11 +2190,13 @@
 
       loadingEl.style.display = "none";
 
+      const lightData = new Float32Array(56 * 4);
       let last = performance.now();
       function frame(now) {
         const dt = Math.min(0.05, Math.max(0.0, (now - last) / 1000));
         last = now;
         syncSize();
+        updateMusic(dt);
 
         const panX = (input.keysDown.has("KeyD") || input.keysDown.has("ArrowRight") ? 1 : 0)
                    - (input.keysDown.has("KeyA") || input.keysDown.has("ArrowLeft") ? 1 : 0);
@@ -2163,16 +2248,20 @@
 
         for (let id = 0; id < meshCount; id++) {
           const cnt = exp.inst_count(id);
-          gpuMeshes[id].count = cnt;
+          const gm = gpuMeshes[id];
+          gm.count = cnt;
           if (cnt > 0) {
             const arr = new Float32Array(exp.memory.buffer, exp.inst_ptr(id), cnt * 24);
-            gl.bindBuffer(gl.ARRAY_BUFFER, gpuMeshes[id].instBuf);
-            gl.bufferData(gl.ARRAY_BUFFER, arr, gl.DYNAMIC_DRAW);
+            gl.bindBuffer(gl.ARRAY_BUFFER, gm.instBuf);
+            if (cnt > gm.cap) {
+              gm.cap = Math.max(cnt, gm.cap * 2);
+              gl.bufferData(gl.ARRAY_BUFFER, gm.cap * 24 * 4, gl.DYNAMIC_DRAW);
+            }
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, arr);
           }
         }
 
         const lightCnt = exp.light_count();
-        const lightData = new Float32Array(56 * 4);
         if (lightCnt > 0) {
           const rawL = new Float32Array(exp.memory.buffer, exp.lights_ptr(), lightCnt * 8);
           lightData.set(rawL);

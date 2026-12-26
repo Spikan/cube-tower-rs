@@ -119,15 +119,6 @@ impl TowerKind {
             TowerKind::Shredder => 0.98,
         }
     }
-
-    pub fn hotkey(self) -> &'static str {
-        match self {
-            TowerKind::Ballista => "1",
-            TowerKind::Mortar => "2",
-            TowerKind::Prism => "3",
-            TowerKind::Shredder => "4",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -507,25 +498,4 @@ pub struct InputState {
     pub key_target: bool,
     pub key_restart: bool,
     pub key_center: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Rect {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
-}
-
-impl Rect {
-    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Self { x, y, w, h }
-    }
-
-    pub fn contains(self, px: f32, py: f32) -> bool {
-        px >= self.x as f32
-            && px < (self.x + self.w) as f32
-            && py >= self.y as f32
-            && py < (self.y + self.h) as f32
-    }
 }

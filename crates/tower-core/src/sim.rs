@@ -167,6 +167,9 @@ impl Game {
         };
         g.reset_world();
         g.phase = Phase::Title;
+        g.camera.target = Vec3::new(0.15, 1.25, 0.15);
+        g.camera.pitch = 0.42;
+        g.camera.distance = 7.6;
         g
     }
 
@@ -175,7 +178,11 @@ impl Game {
         self.rng = Rng::new(seed);
         self.reset_world();
         self.phase = Phase::Build;
-        self.say_quip("Click a high-ground tile to build.");
+        // Start from Title hero framing so camera eases smoothly out to tactical view
+        self.camera.target = Vec3::new(0.15, 1.15, 0.15);
+        self.camera.pitch = 0.46;
+        self.camera.distance = if self.is_portrait() { 11.2 } else { 8.4 };
+        self.cube_quip_timer = 0.0;
         self.sfx_queue.push(Sfx::Expand);
     }
 
@@ -471,8 +478,33 @@ impl Game {
 
         // Camera controls
         if self.phase == Phase::Title {
-            self.camera.yaw = 0.7854 + (self.time * 0.16).sin() * 0.28;
+            // Iconic closer hero diorama shot centered on The Cube & Frost Keep
+            let goal_t = Vec3::new(0.15, 1.25, 0.15);
+            let goal_d = if self.is_portrait() { 10.2 } else { 7.6 };
+            let goal_p = 0.42;
+            let k = (dt_ui * 5.0).min(1.0);
+            self.camera.target.x += (goal_t.x - self.camera.target.x) * k;
+            self.camera.target.y += (goal_t.y - self.camera.target.y) * k;
+            self.camera.target.z += (goal_t.z - self.camera.target.z) * k;
+            self.camera.distance += (goal_d - self.camera.distance) * k;
+            self.camera.pitch += (goal_p - self.camera.pitch) * k;
+            self.camera.yaw = 0.7854 + (self.time * 0.18).sin() * 0.34;
         } else {
+            // Smoothly ease camera from Title close-up out to tactical framing on run start
+            if self.wave == 0 && self.towers.is_empty() && self.time < 600.0 && input.scroll.abs() < 0.001 && !input.right_down && input.pan_x == 0.0 && input.pan_y == 0.0 {
+                let goal_t = Vec3::new(1.6, 0.45, 0.6);
+                let goal_d = if self.is_portrait() { 17.2 } else { 13.0 };
+                let goal_p = 0.74;
+                let dist_err = (self.camera.distance - goal_d).abs();
+                if dist_err > 0.04 {
+                    let k = (dt_ui * 4.5).min(1.0);
+                    self.camera.target.x += (goal_t.x - self.camera.target.x) * k;
+                    self.camera.target.y += (goal_t.y - self.camera.target.y) * k;
+                    self.camera.target.z += (goal_t.z - self.camera.target.z) * k;
+                    self.camera.distance += (goal_d - self.camera.distance) * k;
+                    self.camera.pitch += (goal_p - self.camera.pitch) * k;
+                }
+            }
             self.camera.yaw += input.orbit_delta;
             self.camera.pitch = (self.camera.pitch + input.pitch_delta).clamp(0.40, 1.22);
 
@@ -645,7 +677,7 @@ impl Game {
             }
         }
 
-        if input.key_space && self.phase == Phase::Build {
+        if input.key_space && self.phase == Phase::Build && (!self.towers.is_empty() || self.wave > 0) {
             self.start_next_wave();
             return;
         }
@@ -717,7 +749,8 @@ impl Game {
             beam_target: None,
             beam_timer: 0.0,
         });
-        self.selected_tower = Some(id);
+        // Keep the board calm after building — don't immediately pop open an upgrade box!
+        self.selected_tower = None;
         self.selected_tile = None;
         self.sfx_queue.push(Sfx::Build);
         self.spawn_burst(pos.x as f32, pos.y as f32, tile.height as f32 + 0.5, 14, 0xFF5E_EAD4);
@@ -1710,6 +1743,9 @@ impl Game {
     }
 
     fn apply_expand(&mut self, choice: &ExpandChoice) {
+        if !choice.split && self.lanes[choice.lane_index].path.len() >= 18 {
+            return;
+        }
         let portal = self.lanes[choice.lane_index].portal();
         let steps = if choice.split { 3 } else { 2 };
         let new_tiles = self.carve_path_from(portal, choice.preview_dir, steps, choice.split);
@@ -1729,12 +1765,6 @@ impl Game {
                 split_from: Some(choice.lane_index),
             });
         } else {
-            if self.lanes[choice.lane_index].path.len() >= 18 {
-                if let Some(t) = self.tiles.get_mut(&portal) {
-                    t.kind = TileKind::Portal;
-                }
-                return;
-            }
             if let Some(t) = self.tiles.get_mut(&portal) {
                 t.kind = TileKind::Path;
             }
@@ -1857,7 +1887,12 @@ impl Game {
                 self.prev_phase = self.phase;
                 self.phase = Phase::TechTree;
             }
-            3 => self.phase = Phase::Title,
+            3 => {
+                self.phase = match self.prev_phase {
+                    Phase::GameOver | Phase::Victory => self.prev_phase,
+                    _ => Phase::Title,
+                };
+            }
             4 => {
                 if let Some(&node) = MetaNode::ALL.get(arg as usize) {
                     if self.meta.buy(node) {
@@ -1988,7 +2023,7 @@ impl Game {
 
         let mut s = String::with_capacity(3072);
         s.push_str(&format!(
-            "{{\"phase\":\"{}\",\"wave\":{},\"maxWaves\":{},\"gold\":{},\"hp\":{},\"maxHp\":{},\"kills\":{},\"lanes\":{},\"speed\":{},\"muted\":{},\"lv\":{},\"xp\":{},\"xpNext\":{},\"biome\":\"{}\",\"nextWave\":\"{}\",\"shards\":{},\"runShards\":{},\"bestWave\":{},\"enemiesLeft\":{}",
+            "{{\"phase\":\"{}\",\"wave\":{},\"maxWaves\":{},\"gold\":{},\"hp\":{},\"maxHp\":{},\"kills\":{},\"lanes\":{},\"towersBuilt\":{},\"speed\":{},\"muted\":{},\"lv\":{},\"xp\":{},\"xpNext\":{},\"biome\":\"{}\",\"nextWave\":\"{}\",\"shards\":{},\"runShards\":{},\"bestWave\":{},\"enemiesLeft\":{}",
             phase_str,
             self.wave,
             MAX_WAVES,
@@ -1997,6 +2032,7 @@ impl Game {
             self.keep_max_hp,
             self.kills,
             self.lanes.len(),
+            self.towers.len(),
             self.speed_mult,
             self.muted,
             self.run_level,

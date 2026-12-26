@@ -261,11 +261,23 @@ impl Camera3D {
 
     pub fn sun_view_proj(&self) -> Mat4 {
         let dir = self.sun_dir();
-        let center = Vec3::new(self.target.x, 0.5, self.target.z);
-        let eye = center.add(dir.scale(24.0));
-        let view = Mat4::look_at(eye, center, Vec3::new(0.0, 1.0, 0.0));
-        let r = 13.5;
-        let proj = Mat4::ortho(-r, r, -r, r, 1.0, 52.0);
+        let r = (self.distance * 0.92).clamp(11.0, 20.0);
+        // Snap shadow frustum origin in sun-view space to shadow texel grid to prevent edge shimmer while panning
+        let up = Vec3::new(0.0, 1.0, 0.0);
+        let right = dir.cross(up).norm();
+        let sun_up = right.cross(dir).norm();
+        let raw_center = Vec3::new(self.target.x, 0.5, self.target.z);
+        let texel_world = (2.0 * r) / 2048.0;
+        let rx = (raw_center.dot(right) / texel_world).floor() * texel_world;
+        let ry = (raw_center.dot(sun_up) / texel_world).floor() * texel_world;
+        let rz = raw_center.dot(dir);
+        let center = right
+            .scale(rx)
+            .add(sun_up.scale(ry))
+            .add(dir.scale(rz));
+        let eye = center.add(dir.scale(26.0));
+        let view = Mat4::look_at(eye, center, up);
+        let proj = Mat4::ortho(-r, r, -r, r, 1.0, 58.0);
         proj.mul(view)
     }
 

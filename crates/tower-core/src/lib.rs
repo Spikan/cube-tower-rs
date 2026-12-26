@@ -40,6 +40,7 @@ mod tests {
         let start_gold = g.gold;
         assert!(g.try_build_tower(TowerKind::Ballista, build_spot));
         assert!(g.gold < start_gold);
+        g.selected_tower = Some(g.towers[0].id);
         assert!(g.upgrade_selected());
         assert_eq!(g.towers[0].level, 2);
         assert!(g.sell_selected());
