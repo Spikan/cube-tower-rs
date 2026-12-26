@@ -1,0 +1,4 @@
+/target
+cube_tower_save.txt
+**/*.ppm
+**/*.log

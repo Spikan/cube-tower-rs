@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cube Tower — Rust Roguelite Tower Defense</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #0f172a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #cbd5e1;
+      overflow: hidden;
+      user-select: none;
+    }
+    #wrap {
+      position: relative;
+      width: min(100vw, calc(100vh * 16 / 9));
+      aspect-ratio: 16 / 9;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #6bb3e8;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+    #status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.85);
+      color: #f8fafc;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    #hint {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #94a3b8;
+      text-align: center;
+    }
+    #hint kbd {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 12px;
+      color: #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="game" width="1280" height="720"></canvas>
+    <div id="status">Loading Cube Tower (WebAssembly)...</div>
+  </div>
+  <div id="hint">
+    <kbd>Click</kbd> Place / Select &nbsp;•&nbsp;
+    <kbd>1</kbd>–<kbd>4</kbd> Towers &nbsp;•&nbsp;
+    <kbd>Space</kbd> Next Wave &nbsp;•&nbsp;
+    <kbd>Right-Drag</kbd> / <kbd>WASD</kbd> Pan &nbsp;•&nbsp;
+    <kbd>Scroll</kbd> Zoom &nbsp;•&nbsp;
+    <kbd>U</kbd> Upgrade &nbsp;•&nbsp;
+    <kbd>F</kbd> Speed
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const statusEl = document.getElementById("status");
+
+    // Smooth Web Audio synthesizer matching desktop audio
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    }
+
+    const SFX_PRESETS = {
+      1: [520, 210, 0.075, 0.08],
+      2: [145, 46, 0.24, 0.16],
+      3: [760, 440, 0.09, 0.06],
+      4: [340, 170, 0.09, 0.08],
+      5: [260, 130, 0.045, 0.04],
+      6: [440, 660, 0.12, 0.09],
+      7: [330, 495, 0.11, 0.11],
+      8: [440, 880, 0.22, 0.11],
+      9: [540, 360, 0.12, 0.08],
+      10: [523.25, 783.99, 0.18, 0.10],
+      11: [293.66, 440, 0.22, 0.11],
+      12: [196, 293.66, 0.28, 0.13],
+      13: [130, 44, 0.28, 0.18],
+      14: [523.25, 1046.5, 0.50, 0.13],
+      15: [220, 90, 0.45, 0.13],
+      16: [240, 215, 0.08, 0.04],
+    };
+
+    function playSfx(code) {
+      if (!audioCtx || audioCtx.state !== "running") return;
+      const p = SFX_PRESETS[code];
+      if (!p) return;
+      const [f0, f1, dur, amp] = p;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(f0, now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), now + dur);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(amp, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur + 0.01);
+    }
+
+    const input = {
+      mx: 640, my: 360, prevMx: 640, prevMy: 360,
+      leftClick: false, rightClick: false,
+      leftDown: false, rightDown: false,
+      scroll: 0,
+      keysDown: new Set(),
+      keysPressed: new Set(),
+    };
+
+    function mapCoords(e) {
+      const r = canvas.getBoundingClientRect();
+      input.mx = ((e.clientX - r.left) / r.width) * canvas.width;
+      input.my = ((e.clientY - r.top) / r.height) * canvas.height;
+    }
+
+    canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+    canvas.addEventListener("mousemove", mapCoords);
+    canvas.addEventListener("mousedown", (e) => {
+      ensureAudio();
+      mapCoords(e);
+      if (e.button === 0) { input.leftClick = true; input.leftDown = true; }
+      if (e.button === 2) { input.rightClick = true; input.rightDown = true; }
+    });
+    window.addEventListener("mouseup", (e) => {
+      if (e.button === 0) input.leftDown = false;
+      if (e.button === 2) input.rightDown = false;
+    });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      input.scroll += -Math.sign(e.deltaY);
+    }, { passive: false });
+
+    window.addEventListener("keydown", (e) => {
+      ensureAudio();
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (!input.keysDown.has(e.code)) input.keysPressed.add(e.code);
+      input.keysDown.add(e.code);
+    });
+    window.addEventListener("keyup", (e) => input.keysDown.delete(e.code));
+
+    async function boot() {
+      try {
+        const resp = await fetch("./tower_web.wasm");
+        const bytes = await resp.arrayBuffer();
+        const { instance } = await WebAssembly.instantiate(bytes, {});
+        const exp = instance.exports;
+
+        const w = exp.screen_w();
+        const h = exp.screen_h();
+        canvas.width = w;
+        canvas.height = h;
+        exp.init((Date.now() >>> 0) ^ 0xC0BE2026);
+
+        statusEl.style.display = "none";
+
+        let last = performance.now();
+        function frame(now) {
+          const dt = Math.min(0.05, Math.max(0.0, (now - last) / 1000));
+          last = now;
+
+          const panX = (input.keysDown.has("KeyD") || input.keysDown.has("ArrowRight") ? 1 : 0)
+                     - (input.keysDown.has("KeyA") || input.keysDown.has("ArrowLeft") ? 1 : 0);
+          const panY = (input.keysDown.has("KeyS") || input.keysDown.has("ArrowDown") ? 1 : 0)
+                     - (input.keysDown.has("KeyW") || input.keysDown.has("ArrowUp") ? 1 : 0);
+
+          let flags = 0;
+          if (input.leftClick) flags |= (1 << 0);
+          if (input.rightClick) flags |= (1 << 1);
+          if (input.leftDown) flags |= (1 << 2);
+          if (input.rightDown) flags |= (1 << 3);
+          if (input.keysPressed.has("Digit1")) flags |= (1 << 4);
+          if (input.keysPressed.has("Digit2")) flags |= (1 << 5);
+          if (input.keysPressed.has("Digit3")) flags |= (1 << 6);
+          if (input.keysPressed.has("Digit4")) flags |= (1 << 7);
+          if (input.keysPressed.has("Space")) flags |= (1 << 8);
+          if (input.keysPressed.has("Escape")) flags |= (1 << 9);
+          if (input.keysPressed.has("KeyF")) flags |= (1 << 10);
+          if (input.keysPressed.has("KeyU")) flags |= (1 << 11);
+          if (input.keysPressed.has("KeyX")) flags |= (1 << 12);
+          if (input.keysPressed.has("KeyT")) flags |= (1 << 13);
+          if (input.keysPressed.has("KeyR")) flags |= (1 << 14);
+          if (input.keysPressed.has("KeyC")) flags |= (1 << 15);
+
+          const dx = input.mx - input.prevMx;
+          const dy = input.my - input.prevMy;
+          input.prevMx = input.mx;
+          input.prevMy = input.my;
+
+          exp.step(dt, input.mx, input.my, dx, dy, input.scroll, panX, panY, flags);
+
+          input.leftClick = false;
+          input.rightClick = false;
+          input.scroll = 0;
+          input.keysPressed.clear();
+
+          let sfx;
+          while ((sfx = exp.poll_sfx()) !== 0) playSfx(sfx);
+
+          const ptr = exp.rgba_ptr();
+          const len = exp.rgba_len();
+          const view = new Uint8ClampedArray(exp.memory.buffer, ptr, len);
+          ctx.putImageData(new ImageData(view, w, h), 0, 0);
+
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      } catch (err) {
+        statusEl.textContent = "Failed to load WASM: " + err;
+        console.error(err);
+      }
+    }
+    boot();
+  </script>
+</body>
+</html>
