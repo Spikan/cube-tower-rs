@@ -212,7 +212,105 @@
     }
     .util-btn.active { border-color: var(--border-hi); color: var(--cyan); }
 
-    /* Bottom-Right Single Start Wave CTA + Quiet Wave-0 Hint */
+    /* Just-In-Time Guided Onboarding Card (TD Standard) */
+    #guide-card {
+      position: absolute;
+      top: max(14px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(460px, calc(100vw - 32px));
+      padding: 12px 16px 13px;
+      border-radius: 12px;
+      background: rgba(9, 14, 24, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-top: 3px solid var(--gold);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 15;
+      pointer-events: auto;
+    }
+    .gd-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .gd-badge {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--gold-soft);
+    }
+    .gd-skip {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .gd-skip:hover { color: #f8fafc; }
+    .gd-title {
+      font-size: 14.5px;
+      font-weight: 800;
+      color: #f8fafc;
+      letter-spacing: 0.02em;
+    }
+    .gd-body {
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: #cbd5e1;
+      font-weight: 500;
+    }
+    .gd-body strong { color: #f8fafc; font-weight: 700; }
+    .gd-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 2px;
+    }
+    .gd-tip {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .gd-ack {
+      padding: 5px 13px;
+      border-radius: 7px;
+      background: rgba(56, 189, 248, 0.22);
+      border: 1px solid rgba(56, 189, 248, 0.50);
+      color: #e0f2fe;
+      font-size: 11.5px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      display: none;
+    }
+    .gd-ack:hover { background: rgba(56, 189, 248, 0.34); }
+    .ref-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11.5px;
+      color: #cbd5e1;
+    }
+    .ref-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.035);
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+
+    /* Bottom-Right Single Start Wave CTA */
     #bottom-hud {
       position: absolute;
       bottom: max(16px, env(safe-area-inset-bottom));
@@ -224,17 +322,6 @@
       pointer-events: none;
       gap: 12px;
       z-index: 8;
-    }
-    #hint-pill {
-      margin: 0 auto;
-      padding: 10px 18px;
-      border-radius: 10px;
-      font-size: 13px;
-      font-weight: 700;
-      color: #f8fafc;
-      border-color: rgba(250, 204, 21, 0.35);
-      letter-spacing: 0.02em;
-      display: none;
     }
     #wave-btn {
       margin-left: auto;
@@ -654,8 +741,8 @@
       #top-hud { left: 10px; right: 10px; }
       .hud-pill { padding: 8px 11px 10px; }
       .hud-primary { gap: 9px; font-size: 12.5px; }
+      #guide-card { top: max(64px, calc(env(safe-area-inset-top) + 56px)); width: calc(100vw - 20px); padding: 10px 13px; }
       #bottom-hud { left: 10px; right: 10px; flex-direction: column; align-items: stretch; }
-      #hint-pill { text-align: center; }
       #wave-btn { width: 100%; }
       .ctx-pop { width: min(264px, calc(100vw - 24px)); }
       #frontier-banner { top: max(68px, calc(env(safe-area-inset-top) + 56px)); width: calc(100vw - 24px); padding: 8px 14px; }
@@ -704,10 +791,24 @@
       </div>
     </div>
 
+    <!-- Just-In-Time TD Onboarding Guide Card -->
+    <div id="guide-card">
+      <div class="gd-top">
+        <span id="gd-badge" class="gd-badge">Guide 1 / 4 • High Ground</span>
+        <button id="gd-skip" class="gd-skip">Skip Guide</button>
+      </div>
+      <div id="gd-title" class="gd-title">Defend the Frost Keep</div>
+      <div id="gd-body" class="gd-body"></div>
+      <div class="gd-foot">
+        <span id="gd-tip" class="gd-tip"></span>
+        <button id="gd-ack" class="gd-ack">Got it</button>
+      </div>
+    </div>
+
     <!-- On-Map 3D Frontier Expansion Banner & Beacons -->
     <div id="frontier-banner" class="panel">
       <div class="fb-t">Chart the Frontier</div>
-      <div class="fb-s">Click a glowing beacon on the map to extend or fork a lane</div>
+      <div class="fb-s">Extend pushes a portal farther away • Fork adds a new lane for +15% Kill Gold</div>
     </div>
     <div id="frontier-layer"></div>
 
@@ -744,7 +845,6 @@
 
     <!-- Bottom-Right Start Wave CTA -->
     <div id="bottom-hud" style="display:none;">
-      <div id="hint-pill" class="panel">Click the glowing plateau to place your first Ballista</div>
       <button id="wave-btn" class="btn">
         <span id="wb-main" class="wb-main">Start Wave</span>
         <span id="wb-sub" class="wb-sub">Wave 1 • 9 Bats</span>
@@ -770,7 +870,16 @@
         <div id="dr-deck" class="deck-list"></div>
       </div>
       <div>
-        <div class="dr-sec-lbl">Camera & Display</div>
+        <div class="dr-sec-lbl">Quick Reference</div>
+        <div class="ref-list">
+          <div class="ref-row"><span style="color:#fb7185;font-weight:700;">Health (Red)</span><span>Mortar 1.55× • Splash</span></div>
+          <div class="ref-row"><span style="color:#fbbf24;font-weight:700;">Armor (Amber)</span><span>Shredder 2.35× • Pierce</span></div>
+          <div class="ref-row"><span style="color:#38bdf8;font-weight:700;">Shield (Cyan)</span><span>Prism 2.25× • Stops Regen</span></div>
+          <div class="ref-row"><span style="color:#fde047;font-weight:700;">High Ground</span><span>+27% DMG &amp; Range / Height</span></div>
+        </div>
+      </div>
+      <div>
+        <div class="dr-sec-lbl">Camera &amp; Display</div>
         <div class="dr-ctrl-row">
           <button id="btn-rot-l" class="btn dr-ctrl-btn">⟲ Orbit L</button>
           <button id="btn-rot-r" class="btn dr-ctrl-btn">⟳ Orbit R</button>
@@ -778,6 +887,7 @@
           <button id="btn-res" class="btn dr-ctrl-btn">1080p</button>
           <button id="btn-sfx" class="btn dr-ctrl-btn">SFX: On</button>
           <button id="btn-dr-music" class="btn dr-ctrl-btn">Music: On</button>
+          <button id="btn-replay-guide" class="btn dr-ctrl-btn" style="flex-basis:100%;">Replay Tutorial Guide</button>
         </div>
       </div>
     </aside>
@@ -1803,6 +1913,143 @@
         exp.ui_action(1, 0);
       }
 
+      // ---------------- Step-By-Step TD Onboarding Guide State ----------------
+      const GUIDE_KEY = "cube_tower_guide_v1";
+      const guide = {
+        disabled: false,
+        ackWave1: false,
+        ackArmor: false,
+        ackShield: false,
+        lastKey: "",
+      };
+      try {
+        const gRaw = localStorage.getItem(GUIDE_KEY);
+        if (gRaw) Object.assign(guide, JSON.parse(gRaw));
+      } catch (_) {}
+      function saveGuide() {
+        try {
+          localStorage.setItem(GUIDE_KEY, JSON.stringify({
+            disabled: guide.disabled,
+            ackWave1: guide.ackWave1,
+            ackArmor: guide.ackArmor,
+            ackShield: guide.ackShield,
+          }));
+        } catch (_) {}
+      }
+      const guideEl = document.getElementById("guide-card");
+      const gdBadge = document.getElementById("gd-badge");
+      const gdTitle = document.getElementById("gd-title");
+      const gdBody = document.getElementById("gd-body");
+      const gdTip = document.getElementById("gd-tip");
+      const gdAck = document.getElementById("gd-ack");
+
+      document.getElementById("gd-skip").onclick = () => {
+        guide.disabled = true;
+        saveGuide();
+        guideEl.style.display = "none";
+      };
+      gdAck.onclick = () => {
+        if (guide.lastKey === "w1") guide.ackWave1 = true;
+        if (guide.lastKey === "armor") guide.ackArmor = true;
+        if (guide.lastKey === "shield") guide.ackShield = true;
+        saveGuide();
+        guideEl.style.display = "none";
+      };
+      document.getElementById("btn-replay-guide").onclick = () => {
+        guide.disabled = false;
+        guide.ackWave1 = false;
+        guide.ackArmor = false;
+        guide.ackShield = false;
+        guide.lastKey = "";
+        saveGuide();
+        setDrawer(false);
+      };
+
+      function updateGuide(h) {
+        if (guide.disabled || (h.phase !== "build" && h.phase !== "wave")) {
+          guideEl.style.display = "none";
+          return;
+        }
+        let step = null;
+        if (h.phase === "build" && h.wave === 0 && h.towersBuilt === 0 && !h.selTile) {
+          step = {
+            key: "s1",
+            accent: "#eab308",
+            badge: "Guide 1 / 4 • High Ground",
+            title: "Defend the Frost Keep",
+            body: "Hostiles march from the violet <strong>Portal</strong> toward <strong>The Cube</strong>. Click the glowing high-ground plateau — elevated towers gain <strong>+27% damage</strong> per level and wider range.",
+            tip: isMobile ? "1-finger drag to pan • 2-finger pinch/twist to zoom & orbit" : "Right-drag or WASD to pan • Q / E to orbit • Scroll to zoom",
+            ack: false,
+          };
+        } else if (h.phase === "build" && h.wave === 0 && h.towersBuilt === 0 && h.selTile) {
+          step = {
+            key: "s2",
+            accent: "#38bdf8",
+            badge: "Guide 2 / 4 • Place Tower",
+            title: "Build Your First Ballista",
+            body: "The <strong>Ballista</strong> fires fast bolts with balanced damage against all defenses. Click <strong>Ballista</strong> (or press <strong>1</strong>) in the tile menu to build it.",
+            tip: "You start with 135g — enough for two Ballistas.",
+            ack: false,
+          };
+        } else if (h.phase === "build" && h.wave === 0 && h.towersBuilt >= 1) {
+          step = {
+            key: "s3",
+            accent: "#10b981",
+            badge: "Guide 3 / 4 • First Wave",
+            title: "Ready for Wave 1",
+            body: "Your Ballista covers the road ahead. Place a second tower if you'd like extra firepower, then click <strong>Start Wave</strong> (or press <strong>Space</strong>).",
+            tip: "Each wave cleared lets you draft a Card and expand the island.",
+            ack: false,
+          };
+        } else if (h.phase === "wave" && h.wave === 1 && !guide.ackWave1) {
+          step = {
+            key: "w1",
+            accent: "#38bdf8",
+            badge: "Guide 4 / 4 • Combat & Upgrades",
+            title: "Upgrades, Aiming & Speed",
+            body: "Click any tower anytime to <strong>Upgrade</strong> (Lv 3 unlocks a specialization!) or cycle target priority. Use <strong>1×–3×</strong> top-right to speed up waves, and <strong>☰</strong> to view your Deck & Matchups.",
+            tip: "Hotkeys: [U] Upgrade • [T] Aim • [F] Speed",
+            ack: true,
+          };
+        } else if (h.wave === 2 && !guide.ackArmor) {
+          step = {
+            key: "armor",
+            accent: "#f59e0b",
+            badge: "New Threat • Armor",
+            title: "Armored Beetles Ahead",
+            body: "<strong>Amber bars</strong> are Armor, absorbing damage before Health. Unlock the <strong>Brass Shredder (2.35× vs Armor)</strong> or draft <strong>Rending Steel</strong> to break through.",
+            tip: "Tip: Set a Shredder's Aim priority to Armor.",
+            ack: true,
+          };
+        } else if (h.wave === 4 && !guide.ackShield) {
+          step = {
+            key: "shield",
+            accent: "#38bdf8",
+            badge: "New Threat • Shields",
+            title: "Shielded Imps Ahead",
+            body: "<strong>Cyan bars</strong> are Shields that recharge if left undamaged. Unlock the <strong>Prism Obelisk (2.25× vs Shield)</strong> to strip shields and slow fast runners.",
+            tip: "Full defense chart is always in ☰ Tactical Ledger.",
+            ack: true,
+          };
+        }
+
+        if (!step) {
+          guideEl.style.display = "none";
+          return;
+        }
+        guideEl.style.display = "flex";
+        if (guide.lastKey !== step.key) {
+          guide.lastKey = step.key;
+          guideEl.style.borderTopColor = step.accent;
+          gdBadge.style.color = step.accent;
+          gdBadge.textContent = step.badge;
+          gdTitle.textContent = step.title;
+          gdBody.innerHTML = step.body;
+          gdTip.textContent = step.tip;
+          gdAck.style.display = step.ack ? "inline-block" : "none";
+        }
+      }
+
       const popBuildEl = document.getElementById("pop-build");
       const popTowerEl = document.getElementById("pop-tower");
       const frontierBanner = document.getElementById("frontier-banner");
@@ -1877,14 +2124,13 @@
         }
 
         if (showTop) {
-          // Progressive First-Time Reveal: on Wave 0 with 0 towers, show ONLY Gold & Menu!
+          // Progressive First-Time Reveal: on Wave 0 with 0 towers, show Gold & Keep HP (hide Wave 0/20 & XP until ready)
           const firstStep = h.wave === 0 && h.towersBuilt === 0;
           const showWave = !firstStep;
-          const showHp = h.wave > 0 || h.hp < h.maxHp;
           document.getElementById("m-wave").style.display = showWave ? "flex" : "none";
           document.getElementById("sep-wave").style.display = showWave ? "block" : "none";
-          document.getElementById("m-hp").style.display = showHp ? "flex" : "none";
-          document.getElementById("sep-hp").style.display = showHp ? "block" : "none";
+          document.getElementById("m-hp").style.display = "flex";
+          document.getElementById("sep-hp").style.display = "block";
           document.getElementById("xp-bar-wrap").style.display = h.wave > 0 ? "block" : "none";
 
           document.getElementById("st-wave").textContent = `${Math.max(1, h.wave)}/${h.maxWaves}`;
@@ -1996,8 +2242,6 @@
 
         if (inGame) {
           const needFirstTower = h.phase === "build" && h.wave === 0 && h.towersBuilt === 0;
-          const hint = document.getElementById("hint-pill");
-          hint.style.display = (needFirstTower && !h.selTile) ? "block" : "none";
           const wBtn = document.getElementById("wave-btn");
           wBtn.style.display = needFirstTower ? "none" : "flex";
           if (h.phase === "build") {
@@ -2009,6 +2253,7 @@
             wBtn.classList.add("in-wave");
           }
         }
+        updateGuide(h);
 
         // On-Map 3D Frontier Expansion Beacons (keep persistent DOM nodes per phase so clicks never drop!)
         if (isExpand) {
@@ -2058,7 +2303,9 @@
             row.innerHTML = "";
             if (h.phase === "card") {
               document.getElementById("choice-heading").textContent = "Tactical Upgrade";
-              document.getElementById("choice-sub").textContent = `Wave ${h.wave} Cleared  •  Select one card for your deck`;
+              document.getElementById("choice-sub").textContent = h.wave === 1
+                ? "Wave 1 Cleared  •  Unlock new tower types or build Tier I → Tier II deck synergies"
+                : `Wave ${h.wave} Cleared  •  Select one card for your deck`;
               h.cards.forEach((c, idx) => {
                 const d = document.createElement("div");
                 d.className = "panel btn choice-card";
