@@ -53,7 +53,19 @@ mod tests {
         render_game(&g, &mut c);
         assert!(c.buf.iter().any(|&p| p != c.buf[0]));
         if let Ok(path) = std::env::var("DUMP_PREVIEW_PPM") {
-            let mut out = format!("P6\n{} {}\n255\n", SCREEN_W, SCREEN_H).into_bytes();
+            let mut out = format!("P6\n{} {}\n255\n", c.w, c.h).into_bytes();
+            for p in &c.buf {
+                out.push(((p >> 16) & 0xFF) as u8);
+                out.push(((p >> 8) & 0xFF) as u8);
+                out.push((p & 0xFF) as u8);
+            }
+            std::fs::write(path, out).unwrap();
+        }
+        if let Ok(path) = std::env::var("DUMP_PORTRAIT_PPM") {
+            g.set_viewport(1080, 1920);
+            c.resize(1080, 1920);
+            render_game(&g, &mut c);
+            let mut out = format!("P6\n{} {}\n255\n", c.w, c.h).into_bytes();
             for p in &c.buf {
                 out.push(((p >> 16) & 0xFF) as u8);
                 out.push(((p >> 8) & 0xFF) as u8);

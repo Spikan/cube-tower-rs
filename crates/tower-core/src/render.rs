@@ -23,6 +23,14 @@ impl Canvas {
         }
     }
 
+    pub fn resize(&mut self, w: usize, h: usize) {
+        if self.w != w || self.h != h {
+            self.w = w;
+            self.h = h;
+            self.buf.resize(w * h, 0);
+        }
+    }
+
     pub fn clear_sky(&mut self, top: u32, mid: u32, bot: u32) {
         for y in 0..self.h {
             let t = y as f32 / (self.h.saturating_sub(1)) as f32;
@@ -957,12 +965,12 @@ fn draw_hud_pills(canvas: &mut Canvas, game: &Game) {
         false,
     );
 
-    let sr = top_bar_speed_rect();
+    let sr = game.top_bar_speed_rect();
     canvas.fill_round_rect(sr.x + 2, sr.y + 4, sr.w, sr.h, 24, 0xFF0F_172A, 0.14);
     canvas.fill_round_rect(sr.x, sr.y, sr.w, sr.h, 24, 0xFFFF_FFFF, 0.96);
     canvas.draw_text_centered(&format!("{}×", game.speed_mult), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + 40.0, 28.0, true, 0xFF0E_A5E9, false);
 
-    let mr = top_bar_mute_rect();
+    let mr = game.top_bar_mute_rect();
     canvas.fill_round_rect(mr.x + 2, mr.y + 4, mr.w, mr.h, 24, 0xFF0F_172A, 0.14);
     canvas.fill_round_rect(mr.x, mr.y, mr.w, mr.h, 24, 0xFFFF_FFFF, 0.96);
     canvas.draw_text_centered(if game.muted { "Mute" } else { "SFX" }, mr.x as f32 + mr.w as f32 * 0.5, mr.y as f32 + 40.0, 25.0, true, if game.muted { 0xFFEF_4444 } else { 0xFF33_4155 }, false);
@@ -971,29 +979,29 @@ fn draw_hud_pills(canvas: &mut Canvas, game: &Game) {
 fn draw_bottom_dock(canvas: &mut Canvas, game: &Game) {
     if let Some(id) = game.selected_tower {
         if let Some(t) = game.towers.iter().find(|t| t.id == id) {
-            let ur = sel_upgrade_rect();
+            let ur = game.sel_upgrade_rect();
             let ucost = game.upgrade_cost(t);
             let can_up = t.level < 5 && game.gold >= ucost;
             canvas.fill_round_rect(ur.x + 2, ur.y + 4, ur.w, ur.h, 22, 0xFF0F_172A, 0.18);
             canvas.fill_round_rect(ur.x, ur.y, ur.w, ur.h, 22, if can_up { 0xFF0E_A5E9 } else { 0xFF94_A3B8 }, 0.97);
             let ulabel = if t.level >= 5 { "Max Lv".into() } else if t.level == 2 { format!("Spec {}g", ucost) } else { format!("Up {}g", ucost) };
-            canvas.draw_text_centered(&ulabel, ur.x as f32 + ur.w as f32 * 0.5, ur.y as f32 + 42.0, 26.0, true, 0xFFFF_FFFF, false);
+            canvas.draw_text_centered(&ulabel, ur.x as f32 + ur.w as f32 * 0.5, ur.y as f32 + ur.h as f32 * 0.64, 26.0, true, 0xFFFF_FFFF, false);
 
-            let sr = sel_sell_rect();
+            let sr = game.sel_sell_rect();
             let refund = (t.invested as f32 * 0.72) as i32;
             canvas.fill_round_rect(sr.x + 2, sr.y + 4, sr.w, sr.h, 22, 0xFF0F_172A, 0.18);
             canvas.fill_round_rect(sr.x, sr.y, sr.w, sr.h, 22, 0xFFEF_4444, 0.96);
-            canvas.draw_text_centered(&format!("Sell {}g", refund), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + 42.0, 26.0, true, 0xFFFF_FFFF, false);
+            canvas.draw_text_centered(&format!("Sell {}g", refund), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + sr.h as f32 * 0.64, 26.0, true, 0xFFFF_FFFF, false);
 
-            let tr = sel_target_rect();
+            let tr = game.sel_target_rect();
             canvas.fill_round_rect(tr.x + 2, tr.y + 4, tr.w, tr.h, 22, 0xFF0F_172A, 0.14);
             canvas.fill_round_rect(tr.x, tr.y, tr.w, tr.h, 22, 0xFFFF_FFFF, 0.97);
-            canvas.draw_text_centered(t.target_mode.label(), tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + 42.0, 25.0, true, 0xFF0F_172A, false);
+            canvas.draw_text_centered(t.target_mode.label(), tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + tr.h as f32 * 0.64, 25.0, true, 0xFF0F_172A, false);
         }
     }
 
     for (i, kind) in TowerKind::ALL.iter().enumerate() {
-        let r = tower_btn_rect(i);
+        let r = game.tower_btn_rect(i);
         let unlocked = game.unlocked_towers[i];
         let selected = game.selected_build == Some(*kind);
         let cost = game.tower_cost(*kind);
@@ -1009,8 +1017,8 @@ fn draw_bottom_dock(canvas: &mut Canvas, game: &Game) {
             TowerKind::Prism => 0xFF93_33EA,
             TowerKind::Shredder => 0xFFD9_7706,
         };
-        canvas.fill_circle(r.x as f32 + 44.0, r.y as f32 + 54.0, 22.0, if unlocked { icon_col } else { 0xFFCB_D5E1 }, 1.0);
-        canvas.draw_text_centered(kind.hotkey(), r.x as f32 + 44.0, r.y as f32 + 63.0, 26.0, true, 0xFFFF_FFFF, false);
+        canvas.fill_circle(r.x as f32 + 44.0, r.y as f32 + r.h as f32 * 0.5, 22.0, if unlocked { icon_col } else { 0xFFCB_D5E1 }, 1.0);
+        canvas.draw_text_centered(kind.hotkey(), r.x as f32 + 44.0, r.y as f32 + r.h as f32 * 0.5 + 9.0, 26.0, true, 0xFFFF_FFFF, false);
 
         canvas.draw_text(kind.name(), r.x as f32 + 80.0, r.y as f32 + 45.0, 23.0, true, fg, false);
         if unlocked {
@@ -1021,56 +1029,78 @@ fn draw_bottom_dock(canvas: &mut Canvas, game: &Game) {
         }
     }
 
-    let wr = wave_btn_rect();
+    let wr = game.wave_btn_rect();
     if game.phase == Phase::Build {
         let preview = game.next_wave_summary();
         let pw = (canvas.text.measure(&preview, 21.0, true) + 38.0).round() as i32;
-        let px = wr.x + wr.w - pw;
-        canvas.fill_round_rect(px, wr.y - 52, pw, 40, 16, 0xFF0F_172A, 0.78);
-        canvas.draw_text_centered(&preview, px as f32 + pw as f32 * 0.5, wr.y as f32 - 25.0, 21.0, true, 0xFFFF_FFFF, false);
+        let px = if game.is_portrait() { (canvas.w as i32 - pw) / 2 } else { wr.x + wr.w - pw };
+        let py = if game.is_portrait() {
+            if game.selected_tower.is_some() {
+                game.sel_upgrade_rect().y - 54
+            } else {
+                game.tower_btn_rect(0).y - 54
+            }
+        } else {
+            wr.y - 52
+        };
+        canvas.fill_round_rect(px, py, pw, 40, 16, 0xFF0F_172A, 0.78);
+        canvas.draw_text_centered(&preview, px as f32 + pw as f32 * 0.5, py as f32 + 27.0, 21.0, true, 0xFFFF_FFFF, false);
 
         canvas.fill_round_rect(wr.x + 3, wr.y + 6, wr.w, wr.h, 28, 0xFF0F_172A, 0.24);
         canvas.fill_round_rect(wr.x, wr.y, wr.w, wr.h, 28, 0xFF16_A34A, 0.98);
-        canvas.draw_text_centered("Next Wave", wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + 57.0, 32.0, true, 0xFFFF_FFFF, false);
+        canvas.draw_text_centered("Next Wave", wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + wr.h as f32 * 0.62, 34.0, true, 0xFFFF_FFFF, false);
     } else {
         canvas.fill_round_rect(wr.x, wr.y, wr.w, wr.h, 28, 0xFF6D_28D9, 0.96);
-        canvas.draw_text_centered(&format!("{} left", game.enemies.len()), wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + 57.0, 32.0, true, 0xFFFF_FFFF, false);
+        canvas.draw_text_centered(&format!("{} left", game.enemies.len()), wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + wr.h as f32 * 0.62, 34.0, true, 0xFFFF_FFFF, false);
     }
 }
 
 fn draw_card_overlay(canvas: &mut Canvas, game: &Game) {
     canvas.fill_rect(0, 0, canvas.w as i32, canvas.h as i32, 0xFF0F_172A, 0.46);
-    canvas.draw_text_centered("Choose an Upgrade", canvas.w as f32 * 0.5, 226.0, 56.0, true, 0xFFFF_FFFF, true);
-    canvas.draw_text_centered(&format!("+{} Shards earned this wave", 2 + game.lanes.len() / 2), canvas.w as f32 * 0.5, 282.0, 26.0, false, 0xFFE2_E8F0, false);
+    canvas.draw_text_centered("Choose an Upgrade", canvas.w as f32 * 0.5, if game.is_portrait() { 260.0 } else { 226.0 }, 56.0, true, 0xFFFF_FFFF, true);
+    canvas.draw_text_centered(&format!("+{} Shards earned this wave", 2 + game.lanes.len() / 2), canvas.w as f32 * 0.5, if game.is_portrait() { 320.0 } else { 282.0 }, 26.0, false, 0xFFE2_E8F0, false);
 
     let count = game.card_choices.len();
     for (i, c) in game.card_choices.iter().enumerate() {
-        let r = card_rect(i, count);
+        let r = game.card_rect(i, count);
         canvas.fill_round_rect(r.x + 6, r.y + 10, r.w, r.h, 30, 0xFF0F_172A, 0.28);
         canvas.fill_round_rect(r.x, r.y, r.w, r.h, 30, 0xFFFF_FFFF, 0.98);
         canvas.fill_round_rect(r.x, r.y, r.w, 22, 10, c.accent, 1.0);
-        canvas.draw_text_centered(&format!("{}", i + 1), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 92.0, 38.0, true, c.accent, false);
-        canvas.draw_text_centered(c.title, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 186.0, 34.0, true, 0xFF0F_172A, false);
-        canvas.draw_text_centered(c.subtitle, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 232.0, 24.0, false, 0xFF64_748B, false);
-        canvas.fill_round_rect(r.x + 38, r.y + 290, r.w - 76, 84, 20, 0xFFF1_F5F9, 1.0);
-        canvas.draw_text_centered(c.stat_line, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 342.0, 26.0, true, 0xFF1E_293B, false);
+        if game.is_portrait() {
+            canvas.draw_text(c.title, r.x as f32 + 42.0, r.y as f32 + 100.0, 38.0, true, 0xFF0F_172A, false);
+            canvas.draw_text(c.subtitle, r.x as f32 + 42.0, r.y as f32 + 144.0, 24.0, false, 0xFF64_748B, false);
+            canvas.fill_round_rect(r.x + 36, r.y + 174, r.w - 72, 78, 20, 0xFFF1_F5F9, 1.0);
+            canvas.draw_text_centered(c.stat_line, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 224.0, 28.0, true, 0xFF1E_293B, false);
+        } else {
+            canvas.draw_text_centered(&format!("{}", i + 1), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 92.0, 38.0, true, c.accent, false);
+            canvas.draw_text_centered(c.title, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 186.0, 34.0, true, 0xFF0F_172A, false);
+            canvas.draw_text_centered(c.subtitle, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 232.0, 24.0, false, 0xFF64_748B, false);
+            canvas.fill_round_rect(r.x + 38, r.y + 290, r.w - 76, 84, 20, 0xFFF1_F5F9, 1.0);
+            canvas.draw_text_centered(c.stat_line, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 342.0, 26.0, true, 0xFF1E_293B, false);
+        }
     }
 }
 
 fn draw_expand_overlay(canvas: &mut Canvas, game: &Game) {
     canvas.fill_rect(0, 0, canvas.w as i32, canvas.h as i32, 0xFF0F_172A, 0.46);
-    canvas.draw_text_centered("Expand the Path", canvas.w as f32 * 0.5, 226.0, 56.0, true, 0xFFFF_FFFF, true);
+    canvas.draw_text_centered("Expand the Path", canvas.w as f32 * 0.5, if game.is_portrait() { 290.0 } else { 226.0 }, 56.0, true, 0xFFFF_FFFF, true);
     let count = game.expand_choices.len();
     for (i, ch) in game.expand_choices.iter().enumerate() {
-        let r = card_rect(i, count);
+        let r = game.card_rect(i, count);
         let accent = if ch.split { 0xFF7C_3AED } else { 0xFF0E_A5E9 };
         canvas.fill_round_rect(r.x + 6, r.y + 10, r.w, r.h, 30, 0xFF0F_172A, 0.28);
         canvas.fill_round_rect(r.x, r.y, r.w, r.h, 30, 0xFFFF_FFFF, 0.98);
         canvas.fill_round_rect(r.x, r.y, r.w, 22, 10, accent, 1.0);
-        canvas.draw_text_centered(&format!("{}", i + 1), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 92.0, 38.0, true, accent, false);
-        canvas.draw_text_centered(&ch.label, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 190.0, 34.0, true, 0xFF0F_172A, false);
-        canvas.fill_round_rect(r.x + 38, r.y + 290, r.w - 76, 84, 20, 0xFFF1_F5F9, 1.0);
-        canvas.draw_text_centered(&ch.detail, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 342.0, 25.0, true, 0xFF1E_293B, false);
+        if game.is_portrait() {
+            canvas.draw_text(&ch.label, r.x as f32 + 42.0, r.y as f32 + 114.0, 38.0, true, 0xFF0F_172A, false);
+            canvas.fill_round_rect(r.x + 36, r.y + 174, r.w - 72, 78, 20, 0xFFF1_F5F9, 1.0);
+            canvas.draw_text_centered(&ch.detail, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 224.0, 28.0, true, 0xFF1E_293B, false);
+        } else {
+            canvas.draw_text_centered(&format!("{}", i + 1), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 92.0, 38.0, true, accent, false);
+            canvas.draw_text_centered(&ch.label, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 190.0, 34.0, true, 0xFF0F_172A, false);
+            canvas.fill_round_rect(r.x + 38, r.y + 290, r.w - 76, 84, 20, 0xFFF1_F5F9, 1.0);
+            canvas.draw_text_centered(&ch.detail, r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 342.0, 25.0, true, 0xFF1E_293B, false);
+        }
     }
 }
 
@@ -1080,89 +1110,89 @@ fn draw_branch_overlay(canvas: &mut Canvas, game: &Game) {
         .map(|t| t.kind)
         .unwrap_or(TowerKind::Ballista);
     canvas.fill_rect(0, 0, canvas.w as i32, canvas.h as i32, 0xFF0F_172A, 0.50);
-    canvas.draw_text_centered("Lv 3 Specialization", canvas.w as f32 * 0.5, 272.0, 56.0, true, 0xFFFF_FFFF, true);
+    canvas.draw_text_centered("Lv 3 Specialization", canvas.w as f32 * 0.5, if game.is_portrait() { 360.0 } else { 272.0 }, 56.0, true, 0xFFFF_FFFF, true);
     for (i, br) in [TowerBranch::A, TowerBranch::B].iter().enumerate() {
-        let r = branch_rect(i);
+        let r = game.branch_rect(i);
         let accent = if i == 0 { 0xFF0E_A5E9 } else { 0xFF8B_5CF6 };
         canvas.fill_round_rect(r.x, r.y, r.w, r.h, 30, 0xFFFF_FFFF, 0.98);
         canvas.fill_round_rect(r.x, r.y, r.w, 22, 10, accent, 1.0);
         canvas.draw_text_centered(&format!("Path {}", i + 1), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 94.0, 26.0, true, accent, false);
         canvas.draw_text_centered(br.label(kind), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 180.0, 42.0, true, 0xFF0F_172A, false);
-        canvas.draw_text_centered(br.desc(kind), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 264.0, 26.0, false, 0xFF47_5569, false);
+        canvas.draw_text_centered(br.desc(kind), r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 258.0, 26.0, false, 0xFF47_5569, false);
     }
 }
 
 fn draw_tech_tree_overlay(canvas: &mut Canvas, game: &Game) {
     canvas.fill_rect(0, 0, canvas.w as i32, canvas.h as i32, 0xFF0F_172A, 0.58);
-    canvas.draw_text_centered("Permanent Upgrades", canvas.w as f32 * 0.5, 148.0, 58.0, true, 0xFFFF_FFFF, true);
-    canvas.draw_text_centered(&format!("{} Shards available   •   Best Wave {}", game.meta.shards, game.meta.best_wave), canvas.w as f32 * 0.5, 218.0, 28.0, false, 0xFF93_C5FD, false);
+    canvas.draw_text_centered("Permanent Upgrades", canvas.w as f32 * 0.5, if game.is_portrait() { 180.0 } else { 148.0 }, 56.0, true, 0xFFFF_FFFF, true);
+    canvas.draw_text_centered(&format!("{} Shards available   •   Best Wave {}", game.meta.shards, game.meta.best_wave), canvas.w as f32 * 0.5, if game.is_portrait() { 250.0 } else { 218.0 }, 28.0, false, 0xFF93_C5FD, false);
 
     for (i, node) in MetaNode::ALL.iter().enumerate() {
-        let r = tech_node_rect(i);
+        let r = game.tech_node_rect(i);
         let rank = game.meta.rank(*node);
         let cost = game.meta.cost(*node);
         let can_buy = rank < 5 && game.meta.shards >= cost;
         canvas.fill_round_rect(r.x, r.y, r.w, r.h, 28, 0xFFFF_FFFF, 0.97);
         canvas.fill_round_rect(r.x, r.y, 14, r.h, 7, node.accent(), 1.0);
-        canvas.draw_text(node.name(), r.x as f32 + 40.0, r.y as f32 + 64.0, 32.0, true, 0xFF0F_172A, false);
-        canvas.draw_text(node.desc(), r.x as f32 + 40.0, r.y as f32 + 108.0, 24.0, false, 0xFF64_748B, false);
+        canvas.draw_text(node.name(), r.x as f32 + 36.0, r.y as f32 + 64.0, 30.0, true, 0xFF0F_172A, false);
+        canvas.draw_text(node.desc(), r.x as f32 + 36.0, r.y as f32 + 106.0, 22.0, false, 0xFF64_748B, false);
 
         for p in 0..5 {
             let col = if p < rank { node.accent() } else { 0xFFE2_E8F0 };
-            canvas.fill_round_rect(r.x + 40 + (p as i32) * 38, r.y + 144, 30, 18, 7, col, 1.0);
+            canvas.fill_round_rect(r.x + 36 + (p as i32) * 34, r.y + r.h - 72, 26, 16, 6, col, 1.0);
         }
 
         let label = if rank >= 5 { "MAX".into() } else { format!("{} Shards", cost) };
-        canvas.fill_round_rect(r.x + r.w - 174, r.y + 130, 148, 54, 18, if can_buy { node.accent() } else { 0xFFCB_D5E1 }, 1.0);
-        canvas.draw_text_centered(&label, r.x as f32 + r.w as f32 - 100.0, r.y as f32 + 165.0, 22.0, true, 0xFFFF_FFFF, false);
+        canvas.fill_round_rect(r.x + r.w - 166, r.y + r.h - 86, 142, 54, 18, if can_buy { node.accent() } else { 0xFFCB_D5E1 }, 1.0);
+        canvas.draw_text_centered(&label, r.x as f32 + r.w as f32 - 95.0, r.y as f32 + r.h as f32 - 51.0, 21.0, true, 0xFFFF_FFFF, false);
     }
 
-    let br = tech_back_rect();
+    let br = game.tech_back_rect();
     canvas.fill_round_rect(br.x, br.y, br.w, br.h, 28, 0xFF0E_A5E9, 0.98);
-    canvas.draw_text_centered("Back", br.x as f32 + br.w as f32 * 0.5, br.y as f32 + 56.0, 32.0, true, 0xFFFF_FFFF, false);
+    canvas.draw_text_centered("Back", br.x as f32 + br.w as f32 * 0.5, br.y as f32 + br.h as f32 * 0.62, 34.0, true, 0xFFFF_FFFF, false);
 }
 
 fn draw_title_overlay(canvas: &mut Canvas, game: &Game) {
-    canvas.draw_text_centered("Cube Tower", canvas.w as f32 * 0.5, 182.0, 108.0, true, 0xFF0F_172A, true);
+    canvas.draw_text_centered("Cube Tower", canvas.w as f32 * 0.5, if game.is_portrait() { 260.0 } else { 182.0 }, if game.is_portrait() { 96.0 } else { 108.0 }, true, 0xFF0F_172A, true);
     canvas.draw_text_centered(
         &format!("Best Wave {}   •   {} Shards", game.meta.best_wave, game.meta.shards),
         canvas.w as f32 * 0.5,
-        248.0,
+        if game.is_portrait() { 334.0 } else { 248.0 },
         28.0,
         true,
         0xFF33_4155,
         false,
     );
-    let r = title_play_rect();
+    let r = game.title_play_rect();
     canvas.fill_round_rect(r.x + 3, r.y + 7, r.w, r.h, 30, 0xFF0F_172A, 0.22);
     canvas.fill_round_rect(r.x, r.y, r.w, r.h, 30, 0xFF0E_A5E9, 0.98);
-    canvas.draw_text_centered("Play", r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 62.0, 38.0, true, 0xFFFF_FFFF, false);
+    canvas.draw_text_centered("Play", r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.63, 40.0, true, 0xFFFF_FFFF, false);
 
-    let tr = title_tech_rect();
+    let tr = game.title_tech_rect();
     canvas.fill_round_rect(tr.x + 3, tr.y + 7, tr.w, tr.h, 30, 0xFF0F_172A, 0.16);
     canvas.fill_round_rect(tr.x, tr.y, tr.w, tr.h, 30, 0xFFFF_FFFF, 0.96);
-    canvas.draw_text_centered("Upgrades", tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + 62.0, 34.0, true, 0xFF0F_172A, false);
+    canvas.draw_text_centered("Upgrades", tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + tr.h as f32 * 0.63, 36.0, true, 0xFF0F_172A, false);
 }
 
 fn draw_end_overlay(canvas: &mut Canvas, game: &Game, victory: bool) {
     canvas.fill_rect(0, 0, canvas.w as i32, canvas.h as i32, 0xFF0F_172A, 0.54);
     let title = if victory { "Victory" } else { "Run Over" };
     let col = if victory { 0xFF86_EFAC } else { 0xFFFD_A4AF };
-    canvas.draw_text_centered(title, canvas.w as f32 * 0.5, 368.0, 94.0, true, col, true);
+    canvas.draw_text_centered(title, canvas.w as f32 * 0.5, if game.is_portrait() { 540.0 } else { 368.0 }, 94.0, true, col, true);
     canvas.draw_text_centered(
         &format!("Wave {}  •  {} Kills  •  +{} Shards", game.wave, game.kills, game.run_shards),
         canvas.w as f32 * 0.5,
-        488.0,
+        if game.is_portrait() { 650.0 } else { 488.0 },
         34.0,
         false,
         0xFFFF_FFFF,
         true,
     );
-    let r = end_retry_rect();
+    let r = game.end_retry_rect();
     canvas.fill_round_rect(r.x, r.y, r.w, r.h, 28, 0xFF0E_A5E9, 0.98);
-    canvas.draw_text_centered("Play Again", r.x as f32 + r.w as f32 * 0.5, r.y as f32 + 60.0, 32.0, true, 0xFFFF_FFFF, false);
+    canvas.draw_text_centered("Play Again", r.x as f32 + r.w as f32 * 0.5, r.y as f32 + r.h as f32 * 0.62, 34.0, true, 0xFFFF_FFFF, false);
 
-    let tr = end_tech_rect();
+    let tr = game.end_tech_rect();
     canvas.fill_round_rect(tr.x, tr.y, tr.w, tr.h, 28, 0xFFFF_FFFF, 0.96);
-    canvas.draw_text_centered("Upgrades", tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + 60.0, 32.0, true, 0xFF0F_172A, false);
+    canvas.draw_text_centered("Upgrades", tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + tr.h as f32 * 0.62, 34.0, true, 0xFF0F_172A, false);
 }

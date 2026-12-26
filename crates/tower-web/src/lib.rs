@@ -54,13 +54,23 @@ pub extern "C" fn init(seed: u32) {
 }
 
 #[no_mangle]
+pub extern "C" fn set_viewport(w: usize, h: usize) {
+    let st = state_mut();
+    let w = w.clamp(320, 2560);
+    let h = h.clamp(320, 2560);
+    st.game.set_viewport(w, h);
+    st.canvas.resize(w, h);
+    st.rgba.resize(w * h * 4, 255);
+}
+
+#[no_mangle]
 pub extern "C" fn screen_w() -> usize {
-    SCREEN_W
+    state_mut().canvas.w
 }
 
 #[no_mangle]
 pub extern "C" fn screen_h() -> usize {
-    SCREEN_H
+    state_mut().canvas.h
 }
 
 #[no_mangle]

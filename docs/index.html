@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Cube Tower — Rust Roguelite Tower Defense</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%; height: 100%;
       background: #0f172a;
@@ -16,22 +16,34 @@
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       color: #cbd5e1;
       overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: none;
       user-select: none;
+      -webkit-user-select: none;
     }
     #wrap {
       position: relative;
-      width: min(100vw, calc(100vh * 16 / 9));
+      width: min(100vw, calc(100dvh * 16 / 9));
       aspect-ratio: 16 / 9;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
       border-radius: 12px;
       overflow: hidden;
-      background: #6bb3e8;
+      background: #5face5;
+      touch-action: none;
+    }
+    body.portrait #wrap {
+      width: min(100vw, calc(100dvh * 9 / 16));
+      height: min(100dvh, calc(100vw * 16 / 9));
+      aspect-ratio: 9 / 16;
+      border-radius: 0;
+      box-shadow: none;
     }
     canvas {
       display: block;
       width: 100%;
       height: 100%;
       cursor: pointer;
+      touch-action: none;
     }
     #status {
       position: absolute;
@@ -44,6 +56,8 @@
       font-size: 18px;
       font-weight: 600;
       letter-spacing: 0.02em;
+      text-align: center;
+      padding: 20px;
     }
     #hint {
       margin-top: 10px;
@@ -58,6 +72,10 @@
       padding: 1px 6px;
       font-size: 12px;
       color: #e2e8f0;
+    }
+    body.portrait #hint,
+    body.touch #hint {
+      display: none;
     }
   </style>
 </head>
@@ -81,7 +99,6 @@
     const ctx = canvas.getContext("2d", { alpha: false });
     const statusEl = document.getElementById("status");
 
-    // Smooth Web Audio synthesizer matching desktop audio
     let audioCtx = null;
     function ensureAudio() {
       if (!audioCtx) {
@@ -131,25 +148,34 @@
     }
 
     const input = {
-      mx: 640, my: 360, prevMx: 640, prevMy: 360,
+      mx: 960, my: 540, prevMx: 960, prevMy: 540,
       leftClick: false, rightClick: false,
       leftDown: false, rightDown: false,
+      panDx: 0, panDy: 0,
       scroll: 0,
       keysDown: new Set(),
       keysPressed: new Set(),
     };
 
-    function mapCoords(e) {
+    function mapClient(clientX, clientY) {
       const r = canvas.getBoundingClientRect();
-      input.mx = ((e.clientX - r.left) / r.width) * canvas.width;
-      input.my = ((e.clientY - r.top) / r.height) * canvas.height;
+      return [
+        ((clientX - r.left) / r.width) * canvas.width,
+        ((clientY - r.top) / r.height) * canvas.height,
+      ];
     }
 
+    // Mouse controls
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-    canvas.addEventListener("mousemove", mapCoords);
+    canvas.addEventListener("mousemove", (e) => {
+      const [x, y] = mapClient(e.clientX, e.clientY);
+      input.mx = x; input.my = y;
+    });
     canvas.addEventListener("mousedown", (e) => {
       ensureAudio();
-      mapCoords(e);
+      const [x, y] = mapClient(e.clientX, e.clientY);
+      input.mx = x; input.my = y;
+      input.prevMx = x; input.prevMy = y;
       if (e.button === 0) { input.leftClick = true; input.leftDown = true; }
       if (e.button === 2) { input.rightClick = true; input.rightDown = true; }
     });
@@ -162,6 +188,88 @@
       input.scroll += -Math.sign(e.deltaY);
     }, { passive: false });
 
+    // Native mobile touch controls:
+    // - 1-finger tap -> place / select / tap UI button
+    // - 1-finger drag (> 14px) -> smooth camera pan
+    // - 2-finger pinch -> smooth zoom
+    const touchState = {
+      active: false,
+      startX: 0, startY: 0,
+      lastX: 0, lastY: 0,
+      dragging: false,
+      pinchDist: 0,
+    };
+
+    function touchDist(t0, t1) {
+      return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    }
+
+    canvas.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      document.body.classList.add("touch");
+      ensureAudio();
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const [x, y] = mapClient(t.clientX, t.clientY);
+        touchState.active = true;
+        touchState.dragging = false;
+        touchState.startX = t.clientX;
+        touchState.startY = t.clientY;
+        touchState.lastX = x;
+        touchState.lastY = y;
+        input.mx = x; input.my = y;
+        input.prevMx = x; input.prevMy = y;
+      } else if (e.touches.length >= 2) {
+        touchState.dragging = true;
+        touchState.pinchDist = touchDist(e.touches[0], e.touches[1]);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchmove", (e) => {
+      e.preventDefault();
+      if (e.touches.length === 1 && touchState.active) {
+        const t = e.touches[0];
+        const [x, y] = mapClient(t.clientX, t.clientY);
+        const moved = Math.hypot(t.clientX - touchState.startX, t.clientY - touchState.startY);
+        if (moved > 14) touchState.dragging = true;
+        if (touchState.dragging) {
+          input.panDx += x - touchState.lastX;
+          input.panDy += y - touchState.lastY;
+        }
+        touchState.lastX = x;
+        touchState.lastY = y;
+        input.mx = x; input.my = y;
+      } else if (e.touches.length >= 2) {
+        const d = touchDist(e.touches[0], e.touches[1]);
+        if (touchState.pinchDist > 0) {
+          input.scroll += (d - touchState.pinchDist) * 0.025;
+        }
+        touchState.pinchDist = d;
+        touchState.dragging = true;
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", (e) => {
+      e.preventDefault();
+      if (e.touches.length === 0) {
+        if (touchState.active && !touchState.dragging) {
+          input.mx = touchState.lastX;
+          input.my = touchState.lastY;
+          input.leftClick = true;
+        }
+        touchState.active = false;
+        touchState.dragging = false;
+        touchState.pinchDist = 0;
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const [x, y] = mapClient(t.clientX, t.clientY);
+        touchState.lastX = x;
+        touchState.lastY = y;
+        touchState.pinchDist = 0;
+      }
+    }, { passive: false });
+
+    // Keyboard controls
     window.addEventListener("keydown", (e) => {
       ensureAudio();
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
@@ -179,11 +287,25 @@
         const { instance } = await WebAssembly.instantiate(bytes, {});
         const exp = instance.exports;
 
-        const w = exp.screen_w();
-        const h = exp.screen_h();
-        canvas.width = w;
-        canvas.height = h;
         exp.init((Date.now() >>> 0) ^ 0xC0BE2026);
+
+        let curW = 0, curH = 0;
+        function syncOrientation() {
+          const portrait = window.innerHeight > window.innerWidth;
+          document.body.classList.toggle("portrait", portrait);
+          const targetW = portrait ? 1080 : 1920;
+          const targetH = portrait ? 1920 : 1080;
+          if (targetW !== curW || targetH !== curH) {
+            curW = targetW;
+            curH = targetH;
+            canvas.width = curW;
+            canvas.height = curH;
+            exp.set_viewport(curW, curH);
+          }
+        }
+        syncOrientation();
+        window.addEventListener("resize", syncOrientation);
+        window.addEventListener("orientationchange", syncOrientation);
 
         statusEl.style.display = "none";
 
@@ -197,11 +319,12 @@
           const panY = (input.keysDown.has("KeyS") || input.keysDown.has("ArrowDown") ? 1 : 0)
                      - (input.keysDown.has("KeyW") || input.keysDown.has("ArrowUp") ? 1 : 0);
 
+          const touchPanning = Math.abs(input.panDx) > 0.01 || Math.abs(input.panDy) > 0.01;
           let flags = 0;
           if (input.leftClick) flags |= (1 << 0);
           if (input.rightClick) flags |= (1 << 1);
           if (input.leftDown) flags |= (1 << 2);
-          if (input.rightDown) flags |= (1 << 3);
+          if (input.rightDown || touchPanning) flags |= (1 << 3);
           if (input.keysPressed.has("Digit1")) flags |= (1 << 4);
           if (input.keysPressed.has("Digit2")) flags |= (1 << 5);
           if (input.keysPressed.has("Digit3")) flags |= (1 << 6);
@@ -215,8 +338,8 @@
           if (input.keysPressed.has("KeyR")) flags |= (1 << 14);
           if (input.keysPressed.has("KeyC")) flags |= (1 << 15);
 
-          const dx = input.mx - input.prevMx;
-          const dy = input.my - input.prevMy;
+          const dx = touchPanning ? input.panDx : (input.mx - input.prevMx);
+          const dy = touchPanning ? input.panDy : (input.my - input.prevMy);
           input.prevMx = input.mx;
           input.prevMy = input.my;
 
@@ -224,12 +347,16 @@
 
           input.leftClick = false;
           input.rightClick = false;
+          input.panDx = 0;
+          input.panDy = 0;
           input.scroll = 0;
           input.keysPressed.clear();
 
           let sfx;
           while ((sfx = exp.poll_sfx()) !== 0) playSfx(sfx);
 
+          const w = exp.screen_w();
+          const h = exp.screen_h();
           const ptr = exp.rgba_ptr();
           const len = exp.rgba_len();
           const view = new Uint8ClampedArray(exp.memory.buffer, ptr, len);

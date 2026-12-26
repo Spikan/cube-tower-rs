@@ -18,6 +18,9 @@ pub struct Game {
     pub phase: Phase,
     pub time: f32,
 
+    pub view_w: usize,
+    pub view_h: usize,
+
     pub cam_x: f32,
     pub cam_y: f32,
     pub zoom: f32,
@@ -92,73 +95,220 @@ const CUBE_QUIPS: [&str; 12] = [
     "KEEP IT frosty, UH, YEAH.",
 ];
 
-// Layout rects used identically by simulation hit-testing and renderer (1920x1080 Full HD)
-pub fn top_bar_speed_rect() -> Rect {
-    Rect::new(SCREEN_W as i32 - 260, 26, 108, 60)
-}
-pub fn top_bar_mute_rect() -> Rect {
-    Rect::new(SCREEN_W as i32 - 136, 26, 108, 60)
-}
-pub fn wave_btn_rect() -> Rect {
-    Rect::new(SCREEN_W as i32 - 344, SCREEN_H as i32 - 124, 312, 92)
-}
-pub fn tower_btn_rect(idx: usize) -> Rect {
-    let w = 248;
-    let gap = 20;
-    let total = 4 * w + 3 * gap;
-    let start_x = (SCREEN_W as i32 - total) / 2 - 104;
-    Rect::new(start_x + (idx as i32) * (w + gap), SCREEN_H as i32 - 138, w, 108)
-}
-pub fn sel_upgrade_rect() -> Rect {
-    Rect::new(520, SCREEN_H as i32 - 224, 248, 64)
-}
-pub fn sel_sell_rect() -> Rect {
-    Rect::new(788, SCREEN_H as i32 - 224, 224, 64)
-}
-pub fn sel_target_rect() -> Rect {
-    Rect::new(1032, SCREEN_H as i32 - 224, 248, 64)
-}
-pub fn card_rect(idx: usize, count: usize) -> Rect {
-    let w = 456;
-    let h = 456;
-    let gap = 46;
-    let total = (count as i32) * w + (count.saturating_sub(1) as i32) * gap;
-    let start_x = (SCREEN_W as i32 - total) / 2;
-    let y = 330;
-    Rect::new(start_x + (idx as i32) * (w + gap), y, w, h)
-}
-pub fn title_play_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 680) / 2, 814, 324, 98)
-}
-pub fn title_tech_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 680) / 2 + 356, 814, 324, 98)
-}
-pub fn tech_node_rect(idx: usize) -> Rect {
-    let col = (idx % 3) as i32;
-    let row = (idx / 3) as i32;
-    let w = 476;
-    let h = 224;
-    let gx = 36;
-    let gy = 36;
-    let start_x = (SCREEN_W as i32 - (3 * w + 2 * gx)) / 2;
-    let start_y = 290;
-    Rect::new(start_x + col * (w + gx), start_y + row * (h + gy), w, h)
-}
-pub fn tech_back_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 350) / 2, 864, 350, 88)
-}
-pub fn branch_rect(idx: usize) -> Rect {
-    let w = 528;
-    let h = 380;
-    let gap = 64;
-    let start_x = (SCREEN_W as i32 - (2 * w + gap)) / 2;
-    Rect::new(start_x + (idx as i32) * (w + gap), 368, w, h)
-}
-pub fn end_retry_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 720) / 2, 704, 342, 96)
-}
-pub fn end_tech_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 720) / 2 + 378, 704, 342, 96)
+// Responsive layout rects (shared by simulation hit-testing and renderer)
+impl Game {
+    pub fn is_portrait(&self) -> bool {
+        self.view_h > self.view_w
+    }
+
+    pub fn set_viewport(&mut self, w: usize, h: usize) {
+        let w = w.max(320);
+        let h = h.max(320);
+        if self.view_w != w || self.view_h != h {
+            self.view_w = w;
+            self.view_h = h;
+            if self.is_portrait() {
+                self.cam_x = -20.0;
+                self.cam_y = -110.0;
+                self.zoom = 0.92;
+            } else {
+                self.cam_x = -36.0;
+                self.cam_y = -100.0;
+                self.zoom = 1.15;
+            }
+        }
+    }
+
+    pub fn top_bar_speed_rect(&self) -> Rect {
+        if self.is_portrait() {
+            Rect::new(self.view_w as i32 - 246, 102, 104, 58)
+        } else {
+            Rect::new(self.view_w as i32 - 260, 26, 108, 60)
+        }
+    }
+
+    pub fn top_bar_mute_rect(&self) -> Rect {
+        if self.is_portrait() {
+            Rect::new(self.view_w as i32 - 128, 102, 104, 58)
+        } else {
+            Rect::new(self.view_w as i32 - 136, 26, 108, 60)
+        }
+    }
+
+    pub fn wave_btn_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            Rect::new(28, vh - 126, vw - 56, 98)
+        } else {
+            Rect::new(vw - 344, vh - 124, 312, 92)
+        }
+    }
+
+    pub fn tower_btn_rect(&self, idx: usize) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            // Thumb-friendly 2x2 grid above the Next Wave button
+            let col = (idx % 2) as i32;
+            let row = (idx / 2) as i32;
+            let gap = 18;
+            let w = (vw - 56 - gap) / 2;
+            let h = 112;
+            let y0 = vh - 126 - 24 - 2 * h - gap;
+            Rect::new(28 + col * (w + gap), y0 + row * (h + gap), w, h)
+        } else {
+            let w = 248;
+            let gap = 20;
+            let total = 4 * w + 3 * gap;
+            let start_x = (vw - total) / 2 - 104;
+            Rect::new(start_x + (idx as i32) * (w + gap), vh - 138, w, 108)
+        }
+    }
+
+    pub fn sel_upgrade_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            let gap = 14;
+            let w = (vw - 56 - 2 * gap) / 3;
+            Rect::new(28, vh - 468, w, 74)
+        } else {
+            Rect::new(520, vh - 224, 248, 64)
+        }
+    }
+
+    pub fn sel_sell_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            let gap = 14;
+            let w = (vw - 56 - 2 * gap) / 3;
+            Rect::new(28 + w + gap, vh - 468, w, 74)
+        } else {
+            Rect::new(788, vh - 224, 224, 64)
+        }
+    }
+
+    pub fn sel_target_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            let gap = 14;
+            let w = (vw - 56 - 2 * gap) / 3;
+            Rect::new(28 + 2 * (w + gap), vh - 468, w, 74)
+        } else {
+            Rect::new(1032, vh - 224, 248, 64)
+        }
+    }
+
+    pub fn card_rect(&self, idx: usize, count: usize) -> Rect {
+        let vw = self.view_w as i32;
+        if self.is_portrait() {
+            // Tall, spacious vertical stack of wide cards for easy one-thumb tapping
+            let w = vw - 96;
+            let h = 290;
+            let gap = 32;
+            let y0 = 420;
+            Rect::new(48, y0 + (idx as i32) * (h + gap), w, h)
+        } else {
+            let w = 456;
+            let h = 456;
+            let gap = 46;
+            let total = (count as i32) * w + (count.saturating_sub(1) as i32) * gap;
+            let start_x = (vw - total) / 2;
+            Rect::new(start_x + (idx as i32) * (w + gap), 330, w, h)
+        }
+    }
+
+    pub fn title_play_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            Rect::new(80, vh - 330, vw - 160, 110)
+        } else {
+            Rect::new((vw - 680) / 2, 814, 324, 98)
+        }
+    }
+
+    pub fn title_tech_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            Rect::new(80, vh - 196, vw - 160, 100)
+        } else {
+            Rect::new((vw - 680) / 2 + 356, 814, 324, 98)
+        }
+    }
+
+    pub fn tech_node_rect(&self, idx: usize) -> Rect {
+        let vw = self.view_w as i32;
+        if self.is_portrait() {
+            // 2x3 grid in portrait
+            let col = (idx % 2) as i32;
+            let row = (idx / 2) as i32;
+            let gx = 24;
+            let gy = 24;
+            let w = (vw - 64 - gx) / 2;
+            let h = 260;
+            Rect::new(32 + col * (w + gx), 340 + row * (h + gy), w, h)
+        } else {
+            let col = (idx % 3) as i32;
+            let row = (idx / 3) as i32;
+            let w = 476;
+            let h = 224;
+            let gx = 36;
+            let gy = 36;
+            let start_x = (vw - (3 * w + 2 * gx)) / 2;
+            Rect::new(start_x + col * (w + gx), 290 + row * (h + gy), w, h)
+        }
+    }
+
+    pub fn tech_back_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            Rect::new(80, vh - 170, vw - 160, 102)
+        } else {
+            Rect::new((vw - 350) / 2, 864, 350, 88)
+        }
+    }
+
+    pub fn branch_rect(&self, idx: usize) -> Rect {
+        let vw = self.view_w as i32;
+        if self.is_portrait() {
+            let w = vw - 96;
+            let h = 340;
+            let gap = 42;
+            Rect::new(48, 490 + (idx as i32) * (h + gap), w, h)
+        } else {
+            let w = 528;
+            let h = 380;
+            let gap = 64;
+            let start_x = (vw - (2 * w + gap)) / 2;
+            Rect::new(start_x + (idx as i32) * (w + gap), 368, w, h)
+        }
+    }
+
+    pub fn end_retry_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            Rect::new(80, vh - 350, vw - 160, 106)
+        } else {
+            Rect::new((vw - 720) / 2, 704, 342, 96)
+        }
+    }
+
+    pub fn end_tech_rect(&self) -> Rect {
+        let vw = self.view_w as i32;
+        let vh = self.view_h as i32;
+        if self.is_portrait() {
+            Rect::new(80, vh - 216, vw - 160, 100)
+        } else {
+            Rect::new((vw - 720) / 2 + 378, 704, 342, 96)
+        }
+    }
 }
 
 impl Game {
@@ -167,9 +317,11 @@ impl Game {
             rng: Rng::new(seed),
             phase: Phase::Title,
             time: 0.0,
-            cam_x: 0.0,
-            cam_y: -18.0,
-            zoom: 1.0,
+            view_w: SCREEN_W,
+            view_h: SCREEN_H,
+            cam_x: -36.0,
+            cam_y: -100.0,
+            zoom: 1.15,
             shake: 0.0,
             tiles: HashMap::new(),
             lanes: Vec::new(),
@@ -264,9 +416,15 @@ impl Game {
         self.hover_tile = None;
         self.spawn_timer = 0.0;
         self.next_id = 1;
-        self.cam_x = -36.0;
-        self.cam_y = -100.0;
-        self.zoom = 1.15;
+        if self.is_portrait() {
+            self.cam_x = -20.0;
+            self.cam_y = -110.0;
+            self.zoom = 0.92;
+        } else {
+            self.cam_x = -36.0;
+            self.cam_y = -100.0;
+            self.zoom = 1.15;
+        }
         self.shake = 0.0;
         self.cube_hop = 0.0;
         self.cube_cooldown = 0.5;
@@ -385,8 +543,9 @@ impl Game {
     pub fn world_to_screen(&self, wx: f32, wy: f32, wz: f32) -> (f32, f32) {
         let hw = TILE_W * 0.5 * self.zoom;
         let hh = TILE_H * 0.5 * self.zoom;
-        let sx = (wx - wy) * hw + (SCREEN_W as f32 * 0.5) + self.cam_x;
-        let sy = (wx + wy) * hh - wz * ELEV_PX * self.zoom + (SCREEN_H as f32 * 0.48) + self.cam_y;
+        let sx = (wx - wy) * hw + (self.view_w as f32 * 0.5) + self.cam_x;
+        let cy_anchor = if self.is_portrait() { 0.43 } else { 0.48 };
+        let sy = (wx + wy) * hh - wz * ELEV_PX * self.zoom + (self.view_h as f32 * cy_anchor) + self.cam_y;
         (sx, sy)
     }
 
@@ -526,9 +685,15 @@ impl Game {
                 self.zoom = (self.zoom + input.scroll * 0.08).clamp(0.55, 1.85);
             }
             if input.key_center {
-                self.cam_x = -36.0;
-                self.cam_y = -100.0;
-                self.zoom = 1.15;
+                if self.is_portrait() {
+                    self.cam_x = -20.0;
+                    self.cam_y = -110.0;
+                    self.zoom = 0.92;
+                } else {
+                    self.cam_x = -36.0;
+                    self.cam_y = -100.0;
+                    self.zoom = 1.15;
+                }
             }
         }
 
@@ -542,11 +707,11 @@ impl Game {
 
         // Top bar clicks
         if input.left_click && self.phase != Phase::Title {
-            if top_bar_speed_rect().contains(input.mouse_x, input.mouse_y) {
+            if self.top_bar_speed_rect().contains(input.mouse_x, input.mouse_y) {
                 self.cycle_speed();
                 return;
             }
-            if top_bar_mute_rect().contains(input.mouse_x, input.mouse_y) {
+            if self.top_bar_mute_rect().contains(input.mouse_x, input.mouse_y) {
                 self.muted = !self.muted;
                 return;
             }
@@ -557,11 +722,11 @@ impl Game {
                 self.cube_angle = self.time * 0.55;
                 if input.key_space
                     || (input.left_click
-                        && title_play_rect().contains(input.mouse_x, input.mouse_y))
+                        && self.title_play_rect().contains(input.mouse_x, input.mouse_y))
                 {
                     self.start_new_run();
                 } else if input.left_click
-                    && title_tech_rect().contains(input.mouse_x, input.mouse_y)
+                    && self.title_tech_rect().contains(input.mouse_x, input.mouse_y)
                 {
                     self.prev_phase = Phase::Title;
                     self.phase = Phase::TechTree;
@@ -571,14 +736,14 @@ impl Game {
             Phase::TechTree => {
                 if input.key_escape
                     || (input.left_click
-                        && tech_back_rect().contains(input.mouse_x, input.mouse_y))
+                        && self.tech_back_rect().contains(input.mouse_x, input.mouse_y))
                 {
                     self.phase = Phase::Title;
                     return;
                 }
                 if input.left_click {
                     for (i, node) in MetaNode::ALL.iter().enumerate() {
-                        if tech_node_rect(i).contains(input.mouse_x, input.mouse_y) {
+                        if self.tech_node_rect(i).contains(input.mouse_x, input.mouse_y) {
                             if self.meta.buy(*node) {
                                 self.sfx_queue.push(Sfx::Upgrade);
                             }
@@ -594,9 +759,9 @@ impl Game {
                 } else if input.key_2 {
                     Some(TowerBranch::B)
                 } else if input.left_click {
-                    if branch_rect(0).contains(input.mouse_x, input.mouse_y) {
+                    if self.branch_rect(0).contains(input.mouse_x, input.mouse_y) {
                         Some(TowerBranch::A)
-                    } else if branch_rect(1).contains(input.mouse_x, input.mouse_y) {
+                    } else if self.branch_rect(1).contains(input.mouse_x, input.mouse_y) {
                         Some(TowerBranch::B)
                     } else {
                         None
@@ -624,11 +789,11 @@ impl Game {
             Phase::GameOver | Phase::Victory => {
                 if input.key_space
                     || (input.left_click
-                        && end_retry_rect().contains(input.mouse_x, input.mouse_y))
+                        && self.end_retry_rect().contains(input.mouse_x, input.mouse_y))
                 {
                     self.start_new_run();
                 } else if input.left_click
-                    && end_tech_rect().contains(input.mouse_x, input.mouse_y)
+                    && self.end_tech_rect().contains(input.mouse_x, input.mouse_y)
                 {
                     self.phase = Phase::TechTree;
                 }
@@ -685,7 +850,7 @@ impl Game {
         } else if input.key_3 && count >= 3 {
             Some(2)
         } else if input.left_click {
-            (0..count).find(|&i| card_rect(i, count).contains(input.mouse_x, input.mouse_y))
+            (0..count).find(|&i| self.card_rect(i, count).contains(input.mouse_x, input.mouse_y))
         } else {
             None
         };
@@ -709,7 +874,7 @@ impl Game {
         } else if input.key_3 && count >= 3 {
             Some(2)
         } else if input.left_click {
-            (0..count).find(|&i| card_rect(i, count).contains(input.mouse_x, input.mouse_y))
+            (0..count).find(|&i| self.card_rect(i, count).contains(input.mouse_x, input.mouse_y))
         } else {
             None
         };
@@ -777,12 +942,12 @@ impl Game {
         }
 
         // Check bottom HUD buttons first
-        if self.phase == Phase::Build && wave_btn_rect().contains(input.mouse_x, input.mouse_y) {
+        if self.phase == Phase::Build && self.wave_btn_rect().contains(input.mouse_x, input.mouse_y) {
             self.start_next_wave();
             return;
         }
         for i in 0..4 {
-            if tower_btn_rect(i).contains(input.mouse_x, input.mouse_y) {
+            if self.tower_btn_rect(i).contains(input.mouse_x, input.mouse_y) {
                 if self.unlocked_towers[i] {
                     self.selected_build = Some(TowerKind::ALL[i]);
                     self.selected_tower = None;
@@ -791,15 +956,15 @@ impl Game {
             }
         }
         if self.selected_tower.is_some() {
-            if sel_upgrade_rect().contains(input.mouse_x, input.mouse_y) {
+            if self.sel_upgrade_rect().contains(input.mouse_x, input.mouse_y) {
                 self.upgrade_selected();
                 return;
             }
-            if sel_sell_rect().contains(input.mouse_x, input.mouse_y) {
+            if self.sel_sell_rect().contains(input.mouse_x, input.mouse_y) {
                 self.sell_selected();
                 return;
             }
-            if sel_target_rect().contains(input.mouse_x, input.mouse_y) {
+            if self.sel_target_rect().contains(input.mouse_x, input.mouse_y) {
                 if let Some(id) = self.selected_tower {
                     if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
                         t.target_mode = t.target_mode.next();
