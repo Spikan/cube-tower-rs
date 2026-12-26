@@ -739,15 +739,35 @@
     /* Portrait Mobile Layout */
     @media (max-aspect-ratio: 1/1), (max-width: 760px) {
       #top-hud { left: 10px; right: 10px; }
-      .hud-pill { padding: 8px 11px 10px; }
-      .hud-primary { gap: 9px; font-size: 12.5px; }
-      #guide-card { top: max(64px, calc(env(safe-area-inset-top) + 56px)); width: calc(100vw - 20px); padding: 10px 13px; }
+      .hud-pill { padding: 9px 12px 11px; }
+      .hud-primary { gap: 9px; font-size: 13px; }
+      .util-btn { height: 44px; min-width: 44px; font-size: 15px; }
+      #guide-card { top: max(68px, calc(env(safe-area-inset-top) + 60px)); width: calc(100vw - 20px); padding: 11px 14px; }
+      .gd-skip, .gd-ack { min-height: 36px; padding: 7px 14px; font-size: 12.5px; }
       #bottom-hud { left: 10px; right: 10px; flex-direction: column; align-items: stretch; }
-      #wave-btn { width: 100%; }
-      .ctx-pop { width: min(264px, calc(100vw - 24px)); }
-      #frontier-banner { top: max(68px, calc(env(safe-area-inset-top) + 56px)); width: calc(100vw - 24px); padding: 8px 14px; }
+      #wave-btn { width: 100%; min-height: 52px; }
+      /* Thumb-friendly Bottom Sheet for Tile Build & Tower Inspector on Mobile */
+      .ctx-pop {
+        left: 10px !important;
+        right: 10px !important;
+        top: auto !important;
+        bottom: max(12px, env(safe-area-inset-bottom)) !important;
+        width: auto;
+        padding: 13px 14px;
+        border-radius: 16px;
+        gap: 9px;
+      }
+      .pop-close { width: 38px; height: 38px; font-size: 15px; border-radius: 9px; }
+      .build-opt { min-height: 52px; padding: 10px 13px; border-radius: 10px; }
+      .bo-name { font-size: 14px; }
+      .bo-key { display: none; }
+      .bo-role { font-size: 11.5px; }
+      .bo-cost { font-size: 15px; }
+      .act-btn { min-height: 44px; font-size: 13px; border-radius: 9px; }
+      .beacon-btn { padding: 10px 16px; min-height: 46px; }
+      #frontier-banner { top: max(68px, calc(env(safe-area-inset-top) + 60px)); width: calc(100vw - 20px); padding: 9px 14px; }
       .tech-grid { grid-template-columns: repeat(2, 1fr); width: 100%; }
-      .choice-card { max-width: 100%; flex: 1 1 100%; padding: 15px 18px; flex-direction: row; justify-content: space-between; text-align: left; }
+      .choice-card { max-width: 100%; flex: 1 1 100%; padding: 16px 18px; flex-direction: row; justify-content: space-between; text-align: left; }
       .choice-stat { width: auto; margin-top: 0; }
       .title-actions { flex-direction: column; width: 100%; max-width: 300px; }
     }
@@ -1616,12 +1636,16 @@
     const btnRes = document.getElementById("btn-res");
     btnRes.textContent = resTier + "p";
 
-    // ---------------- Input & Touch Controls ----------------
+    // ---------------- Input & Native Mobile Touch Controls ----------------
+    let onUserGesture = null;
     const input = {
       mx: 0, my: 0, prevMx: 0, prevMy: 0,
       leftClick: false, rightClick: false,
       leftDown: false, rightDown: false, middleDown: false,
-      panDx: 0, panDy: 0, orbitDelta: 0, pitchDelta: 0, scroll: 0,
+      leftDrag: false, leftSx: 0, leftSy: 0, leftLx: 0, leftLy: 0,
+      panDx: 0, panDy: 0, velX: 0, velY: 0,
+      orbitDelta: 0, pitchDelta: 0, scroll: 0,
+      recenter: false,
       keysDown: new Set(), keysPressed: new Set(),
     };
 
@@ -1636,24 +1660,47 @@
     canvas.addEventListener("contextmenu", e => e.preventDefault());
     canvas.addEventListener("mousemove", e => {
       const [x, y] = mapClient(e.clientX, e.clientY);
-      if (input.middleDown) {
+      if (input.middleDown || (input.leftDown && e.shiftKey)) {
         input.orbitDelta += (e.clientX - input._rawX) * 0.007;
         input.pitchDelta += (e.clientY - input._rawY) * 0.005;
+        input.leftDrag = true;
+      } else if (input.leftDown) {
+        if (Math.hypot(e.clientX - input.leftSx, e.clientY - input.leftSy) > 6) {
+          input.leftDrag = true;
+        }
+        if (input.leftDrag) {
+          input.panDx += x - input.leftLx;
+          input.panDy += y - input.leftLy;
+        }
       }
+      input.leftLx = x; input.leftLy = y;
       input._rawX = e.clientX; input._rawY = e.clientY;
       input.mx = x; input.my = y;
     });
     canvas.addEventListener("mousedown", e => {
       ensureAudio();
+      if (onUserGesture) onUserGesture();
       const [x, y] = mapClient(e.clientX, e.clientY);
       input.mx = x; input.my = y; input.prevMx = x; input.prevMy = y;
       input._rawX = e.clientX; input._rawY = e.clientY;
-      if (e.button === 0) { input.leftClick = true; input.leftDown = true; }
+      input.velX = 0; input.velY = 0;
+      if (e.button === 0) {
+        input.leftDown = true;
+        input.leftDrag = false;
+        input.leftSx = e.clientX; input.leftSy = e.clientY;
+        input.leftLx = x; input.leftLy = y;
+      }
       if (e.button === 1) { e.preventDefault(); input.middleDown = true; }
       if (e.button === 2) { input.rightClick = true; input.rightDown = true; }
     });
     window.addEventListener("mouseup", e => {
-      if (e.button === 0) input.leftDown = false;
+      if (e.button === 0) {
+        if (input.leftDown && !input.leftDrag) {
+          input.leftClick = true;
+        }
+        input.leftDown = false;
+        input.leftDrag = false;
+      }
       if (e.button === 1) input.middleDown = false;
       if (e.button === 2) input.rightDown = false;
     });
@@ -1662,67 +1709,120 @@
       input.scroll += -Math.sign(e.deltaY);
     }, { passive: false });
 
-    // Mobile Touch: 1-finger tap = place/select, 1-finger drag = pan, 2-finger pinch + twist = zoom + 3D orbit!
-    const ts = { active: false, sx: 0, sy: 0, lx: 0, ly: 0, drag: false, dist: 0, ang: 0 };
+    // Mobile Touch:
+    //  - 1-finger tap: select tile / tower / beacon (double-tap empty water to re-center)
+    //  - 1-finger drag: smooth pan with inertial glide on release
+    //  - 2-finger pinch: DPR-normalized smooth zoom
+    //  - 2-finger twist (with 5 deg deadzone): smooth 3D orbit
+    //  - 2-finger vertical slide: smooth camera pitch tilt
+    const ts = {
+      active: false, sx: 0, sy: 0, lx: 0, ly: 0, drag: false,
+      dist: 0, ang: 0, twistAcc: 0, twistEngaged: false, midY: 0,
+      lastTapTime: 0, lastTapX: 0, lastTapY: 0, lastMoveTime: 0,
+    };
     canvas.addEventListener("touchstart", e => {
       e.preventDefault();
       ensureAudio();
+      if (onUserGesture) onUserGesture();
+      input.velX = 0; input.velY = 0;
       if (e.touches.length === 1) {
         const t = e.touches[0];
         const [x, y] = mapClient(t.clientX, t.clientY);
         ts.active = true; ts.drag = false;
         ts.sx = t.clientX; ts.sy = t.clientY;
         ts.lx = x; ts.ly = y;
+        ts.lastMoveTime = performance.now();
         input.mx = x; input.my = y; input.prevMx = x; input.prevMy = y;
       } else if (e.touches.length >= 2) {
+        ts.active = true;
         ts.drag = true;
         const dx = e.touches[1].clientX - e.touches[0].clientX;
         const dy = e.touches[1].clientY - e.touches[0].clientY;
         ts.dist = Math.hypot(dx, dy);
         ts.ang = Math.atan2(dy, dx);
+        ts.twistAcc = 0;
+        ts.twistEngaged = false;
+        ts.midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
       }
     }, { passive: false });
 
     canvas.addEventListener("touchmove", e => {
       e.preventDefault();
+      const now = performance.now();
       if (e.touches.length === 1 && ts.active) {
         const t = e.touches[0];
         const [x, y] = mapClient(t.clientX, t.clientY);
-        if (Math.hypot(t.clientX - ts.sx, t.clientY - ts.sy) > 13) ts.drag = true;
+        if (Math.hypot(t.clientX - ts.sx, t.clientY - ts.sy) > 14) ts.drag = true;
         if (ts.drag) {
-          input.panDx += x - ts.lx;
-          input.panDy += y - ts.ly;
+          const ddx = x - ts.lx;
+          const ddy = y - ts.ly;
+          input.panDx += ddx;
+          input.panDy += ddy;
+          const segDt = Math.max(0.008, (now - ts.lastMoveTime) / 1000);
+          input.velX = input.velX * 0.55 + (ddx / segDt) * 0.45;
+          input.velY = input.velY * 0.55 + (ddy / segDt) * 0.45;
         }
         ts.lx = x; ts.ly = y;
+        ts.lastMoveTime = now;
         input.mx = x; input.my = y;
       } else if (e.touches.length >= 2) {
         const dx = e.touches[1].clientX - e.touches[0].clientX;
         const dy = e.touches[1].clientY - e.touches[0].clientY;
         const d = Math.hypot(dx, dy);
         const a = Math.atan2(dy, dx);
-        if (ts.dist > 0) input.scroll += (d - ts.dist) * 0.03;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+        const minDim = Math.max(320, Math.min(window.innerWidth, window.innerHeight));
+        if (ts.dist > 0) input.scroll += ((d - ts.dist) / minDim) * 14.0;
         let da = a - ts.ang;
         if (da > Math.PI) da -= Math.PI * 2;
         if (da < -Math.PI) da += Math.PI * 2;
-        input.orbitDelta += da * 0.85;
-        ts.dist = d; ts.ang = a;
+        ts.twistAcc += da;
+        if (!ts.twistEngaged && Math.abs(ts.twistAcc) > 0.085) ts.twistEngaged = true;
+        if (ts.twistEngaged) input.orbitDelta += da * 0.95;
+        const dMidY = midY - ts.midY;
+        if (Math.abs(dMidY) > 0.5) input.pitchDelta += (dMidY / Math.max(320, window.innerHeight)) * 2.1;
+        ts.dist = d; ts.ang = a; ts.midY = midY;
         ts.drag = true;
+        input.velX = 0; input.velY = 0;
       }
     }, { passive: false });
+
+    function resetTouch(commitTap) {
+      if (commitTap && ts.active && !ts.drag) {
+        const now = performance.now();
+        const isDbl = (now - ts.lastTapTime) < 280 && Math.hypot(ts.sx - ts.lastTapX, ts.sy - ts.lastTapY) < 28;
+        if (isDbl) {
+          input.recenter = true;
+          ts.lastTapTime = 0;
+        } else {
+          input.mx = ts.lx; input.my = ts.ly;
+          input.leftClick = true;
+          ts.lastTapTime = now;
+          ts.lastTapX = ts.sx; ts.lastTapY = ts.sy;
+        }
+        input.velX = 0; input.velY = 0;
+      } else if (performance.now() - ts.lastMoveTime > 90) {
+        // Finger paused before lifting — don't coast
+        input.velX = 0; input.velY = 0;
+      }
+      ts.active = false; ts.drag = false; ts.dist = 0; ts.twistEngaged = false;
+    }
 
     canvas.addEventListener("touchend", e => {
       e.preventDefault();
       if (e.touches.length === 0) {
-        if (ts.active && !ts.drag) {
-          input.mx = ts.lx; input.my = ts.ly;
-          input.leftClick = true;
-        }
-        ts.active = false; ts.drag = false; ts.dist = 0;
+        resetTouch(true);
       } else if (e.touches.length === 1) {
         const [x, y] = mapClient(e.touches[0].clientX, e.touches[0].clientY);
-        ts.lx = x; ts.ly = y; ts.dist = 0;
+        ts.lx = x; ts.ly = y; ts.dist = 0; ts.twistEngaged = false;
+        input.velX = 0; input.velY = 0;
       }
     }, { passive: false });
+
+    canvas.addEventListener("touchcancel", () => {
+      input.velX = 0; input.velY = 0;
+      resetTouch(false);
+    }, { passive: true });
 
     window.addEventListener("keydown", e => {
       ensureAudio();
@@ -1868,6 +1968,7 @@
       }
       document.getElementById("btn-music").onclick = () => { ensureAudio(); toggleMusic(); };
       document.getElementById("btn-dr-music").onclick = () => { ensureAudio(); toggleMusic(); };
+      onUserGesture = startMusicOnGesture;
       window.addEventListener("pointerdown", startMusicOnGesture, { passive: true });
       window.addEventListener("keydown", e => {
         startMusicOnGesture();
@@ -1978,7 +2079,7 @@
             badge: "Guide 1 / 4 • High Ground",
             title: "Defend the Frost Keep",
             body: "Hostiles march from the violet <strong>Portal</strong> toward <strong>The Cube</strong>. Click the glowing high-ground plateau — elevated towers gain <strong>+27% damage</strong> per level and wider range.",
-            tip: isMobile ? "1-finger drag to pan • 2-finger pinch/twist to zoom & orbit" : "Right-drag or WASD to pan • Q / E to orbit • Scroll to zoom",
+            tip: isMobile ? "1-finger drag to pan • 2-finger pinch/twist/tilt • Double-tap to center" : "Drag or WASD to pan • Q / E or middle-drag to orbit • Scroll to zoom",
             ack: false,
           };
         } else if (h.phase === "build" && h.wave === 0 && h.towersBuilt === 0 && h.selTile) {
@@ -2242,8 +2343,9 @@
 
         if (inGame) {
           const needFirstTower = h.phase === "build" && h.wave === 0 && h.towersBuilt === 0;
+          const mobileSheetOpen = (window.innerWidth <= 760 || window.innerHeight > window.innerWidth) && (h.selTile || h.selTower);
           const wBtn = document.getElementById("wave-btn");
-          wBtn.style.display = needFirstTower ? "none" : "flex";
+          wBtn.style.display = (needFirstTower || mobileSheetOpen) ? "none" : "flex";
           if (h.phase === "build") {
             document.getElementById("wb-main").textContent = "Start Wave";
             document.getElementById("wb-sub").textContent = h.nextWave;
@@ -2451,6 +2553,17 @@
                    - (input.keysDown.has("KeyW") || input.keysDown.has("ArrowUp") ? 1 : 0);
         let keyOrbit = (input.keysDown.has("KeyE") ? 1.8 : 0) - (input.keysDown.has("KeyQ") ? 1.8 : 0);
 
+        // Inertial touch glide when finger is lifted after a flick
+        if (!ts.active && (Math.abs(input.velX) > 6 || Math.abs(input.velY) > 6)) {
+          input.panDx += input.velX * dt;
+          input.panDy += input.velY * dt;
+          const damp = Math.exp(-8.5 * dt);
+          input.velX *= damp;
+          input.velY *= damp;
+        } else if (!ts.active) {
+          input.velX = 0; input.velY = 0;
+        }
+
         const touchPan = Math.abs(input.panDx) > 0.01 || Math.abs(input.panDy) > 0.01;
         let flags = 0;
         if (input.leftClick) flags |= (1 << 0);
@@ -2468,7 +2581,8 @@
         if (input.keysPressed.has("KeyX")) flags |= (1 << 12);
         if (input.keysPressed.has("KeyT")) flags |= (1 << 13);
         if (input.keysPressed.has("KeyR")) flags |= (1 << 14);
-        if (input.keysPressed.has("KeyC")) flags |= (1 << 15);
+        if (input.keysPressed.has("KeyC") || input.recenter) flags |= (1 << 15);
+        input.recenter = false;
 
         const dx = touchPan ? input.panDx : (input.mx - input.prevMx);
         const dy = touchPan ? input.panDy : (input.my - input.prevMy);
