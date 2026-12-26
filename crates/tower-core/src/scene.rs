@@ -122,22 +122,29 @@ impl Scene3D {
             let wz = pos.y as f32;
             let wy = tile_top_y(tile.height);
 
+            let is_selected = game.selected_tile == Some(*pos)
+                && matches!(game.phase, Phase::Build | Phase::Wave);
             let is_hover = game.hover_tile == Some(*pos)
                 && matches!(game.phase, Phase::Build | Phase::Wave);
             let tint = biome_tint;
             let mut em = [0.0, 0.0, 0.0];
-            if is_hover {
-                let valid = game.selected_build.is_some()
-                    && (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
-                    && !game.towers.iter().any(|t| t.pos == *pos);
-                if game.selected_build.is_some() {
-                    if valid {
-                        em = [0.10, 0.45, 0.35];
-                    } else {
-                        em = [0.55, 0.10, 0.12];
-                    }
+            if is_selected {
+                em = if tile.height >= 2 {
+                    [0.45, 0.36, 0.08]
                 } else {
-                    em = [0.16, 0.22, 0.30];
+                    [0.12, 0.44, 0.56]
+                };
+            } else if is_hover {
+                let buildable = (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
+                    && !game.towers.iter().any(|t| t.pos == *pos);
+                if buildable {
+                    em = if tile.height >= 2 {
+                        [0.30, 0.25, 0.08]
+                    } else {
+                        [0.14, 0.30, 0.38]
+                    };
+                } else {
+                    em = [0.16, 0.20, 0.26];
                 }
             }
 
@@ -238,7 +245,7 @@ impl Scene3D {
             }
         }
 
-        // 2. 3D Range Ring preview on selected or hovered tower spot
+        // 2. 3D Range Ring preview on selected tower OR clicked buildable tile
         let ring_spec = if let Some(id) = game.selected_tower {
             game.towers.iter().find(|t| t.id == id).map(|t| {
                 (
@@ -248,16 +255,19 @@ impl Scene3D {
                     [0.30, 0.92, 1.0],
                 )
             })
-        } else if let (Some(kind), Some(pos)) = (game.selected_build, game.hover_tile) {
+        } else if let Some(pos) = game.selected_tile {
             game.tiles.get(&pos).map(|tile| {
-                let valid = (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
-                    && !game.towers.iter().any(|t| t.pos == pos);
-                let col = if valid {
-                    [0.35, 1.0, 0.72]
+                let col = if tile.height >= 2 {
+                    [0.98, 0.84, 0.28]
                 } else {
-                    [1.0, 0.25, 0.30]
+                    [0.35, 0.95, 0.80]
                 };
-                (pos, tile.height, game.tower_range(kind, tile.height, 1), col)
+                (
+                    pos,
+                    tile.height,
+                    game.tower_range(TowerKind::Ballista, tile.height, 1),
+                    col,
+                )
             })
         } else {
             None
@@ -278,6 +288,60 @@ impl Scene3D {
                 [rcol[0] * 0.32, rcol[1] * 0.32, rcol[2] * 0.32],
                 0.3,
             );
+        }
+
+        // 2B. On-Map 3D Frontier Expansion Beacons during ExpandPath!
+        if game.phase == Phase::ExpandPath {
+            let pulse = (game.time * 4.2).sin() * 0.5 + 0.5;
+            for ch in &game.expand_choices {
+                let wy = game
+                    .tiles
+                    .get(&ch.anchor_pos)
+                    .map(|t| tile_top_y(t.height))
+                    .unwrap_or(0.55)
+                    + 0.06;
+                let (col, em) = if ch.split {
+                    ([0.82, 0.45, 1.0], [1.1 + pulse * 0.6, 0.45, 1.8 + pulse * 0.7])
+                } else {
+                    ([0.30, 0.88, 1.0], [0.35, 1.15 + pulse * 0.5, 1.7 + pulse * 0.6])
+                };
+                let rad = 0.46 + pulse * 0.08;
+                let bm = Mat4::trs(
+                    Vec3::new(ch.anchor_pos.x as f32, wy, ch.anchor_pos.y as f32),
+                    0.0,
+                    0.0,
+                    0.0,
+                    Vec3::new(rad, 1.0, rad),
+                );
+                self.push_inst(
+                    MeshId::RangeRing,
+                    bm,
+                    [col[0], col[1], col[2], 1.0],
+                    em,
+                    0.15,
+                );
+                // Floating crystal beacon pillar hovering above the expansion spot
+                let pm = Mat4::trs(
+                    Vec3::new(ch.anchor_pos.x as f32, wy + 0.25 + pulse * 0.12, ch.anchor_pos.y as f32),
+                    game.time * 2.2,
+                    0.0,
+                    0.0,
+                    Vec3::new(0.42, 0.42, 0.42),
+                );
+                self.push_inst(
+                    MeshId::ProjectileShard,
+                    pm,
+                    [col[0], col[1], col[2], 1.0],
+                    em,
+                    0.1,
+                );
+                self.push_light(
+                    Vec3::new(ch.anchor_pos.x as f32, wy + 0.6, ch.anchor_pos.y as f32),
+                    3.2,
+                    col,
+                    1.6 + pulse * 0.6,
+                );
+            }
         }
 
         // 3. The Cube — physical 3D translucent refractive Ice Cube + 3D matte-black wayfarer shades (NO mouth!)
@@ -452,7 +516,6 @@ impl Scene3D {
             let yaw = -dz.atan2(dx);
             let (col, em, sc, l_int) = match p.kind {
                 ProjKind::IceBolt => ([0.45, 0.92, 1.0, 1.0], [0.8, 1.8, 2.4], Vec3::new(0.55, 0.32, 0.32), 0.9),
-                ProjKind::CubeShard => ([0.55, 0.98, 1.0, 1.0], [1.1, 2.2, 2.6], Vec3::new(0.68, 0.42, 0.42), 1.3),
                 ProjKind::MortarShell => ([0.25, 0.78, 1.0, 1.0], [0.7, 1.5, 2.2], Vec3::new(0.52, 0.52, 0.52), 1.4),
                 ProjKind::ShredDisc => ([1.0, 0.68, 0.15, 1.0], [2.0, 1.2, 0.2], Vec3::new(0.55, 0.16, 0.55), 0.8),
             };

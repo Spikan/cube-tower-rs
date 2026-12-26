@@ -5,18 +5,15 @@ use crate::meta::{MetaNode, MetaSave};
 use crate::rng::Rng;
 use crate::types::*;
 
-pub fn tile_top_y(height: i32) -> f32 {
-    0.45 + (height as f32) * 0.42
-}
-
 pub const SCREEN_W: usize = 1920;
 pub const SCREEN_H: usize = 1080;
-pub const TILE_W: f32 = 122.0;
-pub const TILE_H: f32 = 61.0;
-pub const ELEV_PX: f32 = 30.0;
 pub const MAX_WAVES: u32 = 20;
 
 const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+
+pub fn tile_top_y(height: i32) -> f32 {
+    0.45 + (height as f32) * 0.42
+}
 
 pub struct Game {
     pub rng: Rng,
@@ -27,9 +24,6 @@ pub struct Game {
     pub view_h: usize,
 
     pub camera: Camera3D,
-    pub cam_x: f32,
-    pub cam_y: f32,
-    pub zoom: f32,
     pub shake: f32,
 
     pub tiles: HashMap<GridPos, Tile>,
@@ -51,12 +45,13 @@ pub struct Game {
     pub speed_mult: u32,
     pub muted: bool,
 
-    // Progression: in-run XP/level + persistent meta-save
+    // Progression: in-run XP/level + prerequisite card deck + persistent meta-save
     pub xp: u32,
     pub xp_next: u32,
     pub run_level: u32,
     pub run_shards: u32,
     pub meta: MetaSave,
+    pub drafted_cards: Vec<(CardId, &'static str, &'static str, u32)>,
     pub branch_tower_id: Option<u32>,
     pub prev_phase: Phase,
 
@@ -65,21 +60,20 @@ pub struct Game {
     pub card_choices: Vec<Card>,
     pub expand_choices: Vec<ExpandChoice>,
 
-    pub selected_build: Option<TowerKind>,
+    // Contextual selection (click tile -> build popover; click tower -> inspector popover)
+    pub selected_tile: Option<GridPos>,
     pub selected_tower: Option<u32>,
     pub hover_tile: Option<GridPos>,
     pub use_external_ui: bool,
 
-    // Spawn queue: (lane_index, enemy_kind, delay_until_next)
     spawn_queue: Vec<(usize, EnemyKind, f32)>,
     spawn_timer: f32,
     next_id: u32,
 
-    // The Cube character state atop the central Frost Keep (0, 0)
+    // The Cube — pure mascot atop the central Frost Keep (0, 0)
     pub cube_bob: f32,
     pub cube_hop: f32,
     pub cube_angle: f32,
-    pub cube_cooldown: f32,
     pub cube_flash: f32,
     pub cube_quip: String,
     pub cube_quip_timer: f32,
@@ -87,49 +81,22 @@ pub struct Game {
     quip_idx: usize,
 }
 
-const CUBE_QUIPS: [&str; 12] = [
-    "UM... DID ASHTON SEND BATS?",
-    "THE CUBE IS JUST CHILL.",
-    "UH, YEAH. HIGH GROUND.",
-    "PROTECTING THE HAT PHOTO.",
-    "NOT A STAGE LAMP, BRO.",
-    "THE CUBE DOESN'T MELT.",
-    "MORE FORKS, MORE GOLD.",
-    "COOL. LITERALLY.",
-    "PRANK'D ENDED IN 2006.",
-    "ICE SHARDS GO BRRR.",
-    "UM, NICE CAPE, DRACULA.",
-    "KEEP IT frosty, UH, YEAH.",
+const CUBE_QUIPS: [&str; 10] = [
+    "Um... did Ashton send bats?",
+    "The Cube is just chill.",
+    "Uh, yeah. High ground.",
+    "Protecting the hat photo.",
+    "Not a stage lamp, bro.",
+    "More forks, more gold.",
+    "Prank'd ended in 2006.",
+    "Cool. Literally.",
+    "Um, nice cape, Dracula.",
+    "Shields first, then armor.",
 ];
 
-// Responsive layout rects (shared by simulation hit-testing and renderer)
-// Scales seamlessly across 540p, 720p, and 1080p in both Landscape & Portrait!
 impl Game {
     pub fn is_portrait(&self) -> bool {
         self.view_h > self.view_w
-    }
-
-    /// Scale factor relative to 1080p reference (1.0 at 1080p, 0.667 at 720p, 0.5 at 540p).
-    pub fn ui_scale(&self) -> f32 {
-        (self.view_w.min(self.view_h) as f32) / 1080.0
-    }
-
-    pub fn logical_w(&self) -> f32 {
-        self.view_w as f32 / self.ui_scale()
-    }
-
-    pub fn logical_h(&self) -> f32 {
-        self.view_h as f32 / self.ui_scale()
-    }
-
-    fn sc_rect(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
-        let s = self.ui_scale();
-        Rect::new(
-            (x as f32 * s).round() as i32,
-            (y as f32 * s).round() as i32,
-            (w as f32 * s).round() as i32,
-            (h as f32 * s).round() as i32,
-        )
     }
 
     pub fn set_viewport(&mut self, w: usize, h: usize) {
@@ -138,212 +105,12 @@ impl Game {
         if self.view_w != w || self.view_h != h {
             self.view_w = w;
             self.view_h = h;
-            let s = self.ui_scale();
             if self.is_portrait() {
-                self.cam_x = -20.0 * s;
-                self.cam_y = -110.0 * s;
-                self.zoom = 0.92;
                 self.camera.distance = self.camera.distance.max(16.8);
-            } else {
-                self.cam_x = -36.0 * s;
-                self.cam_y = -100.0 * s;
-                self.zoom = 1.15;
             }
         }
     }
 
-    pub fn top_bar_speed_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(vw - 246, 102, 104, 58)
-        } else {
-            self.sc_rect(vw - 260, 26, 108, 60)
-        }
-    }
-
-    pub fn top_bar_mute_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(vw - 128, 102, 104, 58)
-        } else {
-            self.sc_rect(vw - 136, 26, 108, 60)
-        }
-    }
-
-    pub fn wave_btn_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(28, vh - 126, vw - 56, 98)
-        } else {
-            self.sc_rect(vw - 344, vh - 124, 312, 92)
-        }
-    }
-
-    pub fn tower_btn_rect(&self, idx: usize) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            let col = (idx % 2) as i32;
-            let row = (idx / 2) as i32;
-            let gap = 18;
-            let w = (vw - 56 - gap) / 2;
-            let h = 112;
-            let y0 = vh - 126 - 24 - 2 * h - gap;
-            self.sc_rect(28 + col * (w + gap), y0 + row * (h + gap), w, h)
-        } else {
-            let w = 248;
-            let gap = 20;
-            let total = 4 * w + 3 * gap;
-            let start_x = (vw - total) / 2 - 104;
-            self.sc_rect(start_x + (idx as i32) * (w + gap), vh - 138, w, 108)
-        }
-    }
-
-    pub fn sel_upgrade_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            let gap = 14;
-            let w = (vw - 56 - 2 * gap) / 3;
-            self.sc_rect(28, vh - 468, w, 74)
-        } else {
-            self.sc_rect(520, vh - 224, 248, 64)
-        }
-    }
-
-    pub fn sel_sell_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            let gap = 14;
-            let w = (vw - 56 - 2 * gap) / 3;
-            self.sc_rect(28 + w + gap, vh - 468, w, 74)
-        } else {
-            self.sc_rect(788, vh - 224, 224, 64)
-        }
-    }
-
-    pub fn sel_target_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            let gap = 14;
-            let w = (vw - 56 - 2 * gap) / 3;
-            self.sc_rect(28 + 2 * (w + gap), vh - 468, w, 74)
-        } else {
-            self.sc_rect(1032, vh - 224, 248, 64)
-        }
-    }
-
-    pub fn card_rect(&self, idx: usize, count: usize) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        if self.is_portrait() {
-            let w = vw - 96;
-            let h = 290;
-            let gap = 32;
-            let y0 = 420;
-            self.sc_rect(48, y0 + (idx as i32) * (h + gap), w, h)
-        } else {
-            let w = 456;
-            let h = 456;
-            let gap = 46;
-            let total = (count as i32) * w + (count.saturating_sub(1) as i32) * gap;
-            let start_x = (vw - total) / 2;
-            self.sc_rect(start_x + (idx as i32) * (w + gap), 330, w, h)
-        }
-    }
-
-    pub fn title_play_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(80, vh - 330, vw - 160, 110)
-        } else {
-            self.sc_rect((vw - 680) / 2, 814, 324, 98)
-        }
-    }
-
-    pub fn title_tech_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(80, vh - 196, vw - 160, 100)
-        } else {
-            self.sc_rect((vw - 680) / 2 + 356, 814, 324, 98)
-        }
-    }
-
-    pub fn tech_node_rect(&self, idx: usize) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        if self.is_portrait() {
-            let col = (idx % 2) as i32;
-            let row = (idx / 2) as i32;
-            let gx = 24;
-            let gy = 24;
-            let w = (vw - 64 - gx) / 2;
-            let h = 260;
-            self.sc_rect(32 + col * (w + gx), 340 + row * (h + gy), w, h)
-        } else {
-            let col = (idx % 3) as i32;
-            let row = (idx / 3) as i32;
-            let w = 476;
-            let h = 224;
-            let gx = 36;
-            let gy = 36;
-            let start_x = (vw - (3 * w + 2 * gx)) / 2;
-            self.sc_rect(start_x + col * (w + gx), 290 + row * (h + gy), w, h)
-        }
-    }
-
-    pub fn tech_back_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(80, vh - 170, vw - 160, 102)
-        } else {
-            self.sc_rect((vw - 350) / 2, 864, 350, 88)
-        }
-    }
-
-    pub fn branch_rect(&self, idx: usize) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        if self.is_portrait() {
-            let w = vw - 96;
-            let h = 340;
-            let gap = 42;
-            self.sc_rect(48, 490 + (idx as i32) * (h + gap), w, h)
-        } else {
-            let w = 528;
-            let h = 380;
-            let gap = 64;
-            let start_x = (vw - (2 * w + gap)) / 2;
-            self.sc_rect(start_x + (idx as i32) * (w + gap), 368, w, h)
-        }
-    }
-
-    pub fn end_retry_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(80, vh - 350, vw - 160, 106)
-        } else {
-            self.sc_rect((vw - 720) / 2, 704, 342, 96)
-        }
-    }
-
-    pub fn end_tech_rect(&self) -> Rect {
-        let vw = self.logical_w().round() as i32;
-        let vh = self.logical_h().round() as i32;
-        if self.is_portrait() {
-            self.sc_rect(80, vh - 216, vw - 160, 100)
-        } else {
-            self.sc_rect((vw - 720) / 2 + 378, 704, 342, 96)
-        }
-    }
-}
-
-impl Game {
     pub fn new(seed: u64) -> Self {
         let mut g = Self {
             rng: Rng::new(seed),
@@ -352,9 +119,6 @@ impl Game {
             view_w: SCREEN_W,
             view_h: SCREEN_H,
             camera: Camera3D::default(),
-            cam_x: -36.0,
-            cam_y: -100.0,
-            zoom: 1.15,
             shake: 0.0,
             tiles: HashMap::new(),
             lanes: Vec::new(),
@@ -366,7 +130,7 @@ impl Game {
             shockwaves: Vec::new(),
             sfx_queue: Vec::new(),
             wave: 0,
-            gold: 200,
+            gold: 130,
             keep_hp: 100,
             keep_max_hp: 100,
             score: 0,
@@ -374,30 +138,30 @@ impl Game {
             speed_mult: 1,
             muted: false,
             xp: 0,
-            xp_next: 60,
+            xp_next: 75,
             run_level: 1,
             run_shards: 0,
             meta: MetaSave::load(),
+            drafted_cards: Vec::new(),
             branch_tower_id: None,
             prev_phase: Phase::Build,
             unlocked_towers: [true, false, false, false],
             mods: Modifiers::default(),
             card_choices: Vec::new(),
             expand_choices: Vec::new(),
-            selected_build: Some(TowerKind::Ballista),
+            selected_tile: None,
             selected_tower: None,
             hover_tile: None,
-            use_external_ui: false,
+            use_external_ui: true,
             spawn_queue: Vec::new(),
             spawn_timer: 0.0,
             next_id: 1,
             cube_bob: 0.0,
             cube_hop: 0.0,
-            cube_angle: 0.6,
-            cube_cooldown: 0.4,
+            cube_angle: 0.52,
             cube_flash: 0.0,
-            cube_quip: "UM... HI. PROTECT THE CUBE.".to_string(),
-            cube_quip_timer: 4.5,
+            cube_quip: "Um... click a tile to build.".to_string(),
+            cube_quip_timer: 4.0,
             cube_hurt_timer: 0.0,
             quip_idx: 0,
         };
@@ -411,7 +175,7 @@ impl Game {
         self.rng = Rng::new(seed);
         self.reset_world();
         self.phase = Phase::Build;
-        self.say_quip("UM... BUILD SOME TOWERS, UH, YEAH.");
+        self.say_quip("Click a high-ground tile to build.");
         self.sfx_queue.push(Sfx::Expand);
     }
 
@@ -427,9 +191,10 @@ impl Game {
         self.spawn_queue.clear();
         self.card_choices.clear();
         self.expand_choices.clear();
+        self.drafted_cards.clear();
 
         self.wave = 0;
-        self.gold = 130 + (self.meta.up_gold as i32) * 30;
+        self.gold = 135 + (self.meta.up_gold as i32) * 30;
         self.keep_max_hp = 100 + (self.meta.up_hp as i32) * 20;
         self.keep_hp = self.keep_max_hp;
         self.score = 0;
@@ -442,10 +207,9 @@ impl Game {
         self.speed_mult = 1;
         self.unlocked_towers = [true, false, false, false];
         self.mods = Modifiers::default();
-        self.mods.elev_bonus = 0.275; // +27.5%/tier -> +55% dmg at Height 2!
         self.mods.dmg_mult += self.meta.up_damage as f32 * 0.10;
-        self.mods.cube_rate += self.meta.up_cube as f32 * 0.20;
-        self.selected_build = Some(TowerKind::Ballista);
+        self.mods.elev_bonus += self.meta.up_elev as f32 * 0.08;
+        self.selected_tile = None;
         self.selected_tower = None;
         self.hover_tile = None;
         self.spawn_timer = 0.0;
@@ -457,23 +221,13 @@ impl Game {
             distance: if self.is_portrait() { 17.2 } else { 13.0 },
             fov_y: 0.64,
         };
-        if self.is_portrait() {
-            self.cam_x = -20.0;
-            self.cam_y = -110.0;
-            self.zoom = 0.92;
-        } else {
-            self.cam_x = -36.0;
-            self.cam_y = -100.0;
-            self.zoom = 1.15;
-        }
         self.shake = 0.0;
         self.cube_hop = 0.0;
         self.cube_angle = 0.52;
-        self.cube_cooldown = 0.5;
         self.cube_flash = 0.0;
         self.cube_hurt_timer = 0.0;
 
-        // Central Frost Keep where The Cube sits
+        // Central Frost Keep where The Cube sits as pure mascot
         self.tiles.insert(
             GridPos::new(0, 0),
             Tile {
@@ -483,7 +237,6 @@ impl Game {
             },
         );
 
-        // Build initial 5-tile path going out +X / +Y
         let initial_path = [
             GridPos::new(1, 0),
             GridPos::new(2, 0),
@@ -507,7 +260,6 @@ impl Game {
             );
         }
 
-        // Lane ordered from Portal -> Keep
         let mut path: Vec<GridPos> = initial_path.iter().rev().copied().collect();
         path.push(GridPos::new(0, 0));
         self.lanes.push(Lane {
@@ -515,7 +267,6 @@ impl Game {
             split_from: None,
         });
 
-        // Reveal surrounding grass, high ground, crystals, and pines
         for x in -2..=6 {
             for y in -2..=3 {
                 let p = GridPos::new(x, y);
@@ -524,12 +275,8 @@ impl Game {
                 }
             }
         }
-        // Guarantee a couple of juicy high-ground spots next to the initial lane
-        for hp in [
-            GridPos::new(2, -1),
-            GridPos::new(2, 1),
-            GridPos::new(1, 1),
-        ] {
+        // Guarantee strong tactical high-ground perches right beside the initial bend
+        for hp in [GridPos::new(2, -1), GridPos::new(2, 1), GridPos::new(1, 1)] {
             if let Some(t) = self.tiles.get_mut(&hp) {
                 if t.kind == TileKind::Grass || t.kind == TileKind::Pine {
                     t.kind = TileKind::Grass;
@@ -572,7 +319,7 @@ impl Game {
 
     pub fn say_quip(&mut self, text: impl Into<String>) {
         self.cube_quip = text.into();
-        self.cube_quip_timer = 4.0;
+        self.cube_quip_timer = 3.6;
         self.sfx_queue.push(Sfx::CubeQuip);
     }
 
@@ -580,24 +327,6 @@ impl Game {
         let q = CUBE_QUIPS[self.quip_idx % CUBE_QUIPS.len()];
         self.quip_idx += 1;
         self.say_quip(q);
-    }
-
-    pub fn world_to_screen(&self, wx: f32, wy: f32, wz: f32) -> (f32, f32) {
-        let u = self.ui_scale();
-        let hw = TILE_W * 0.5 * self.zoom * u;
-        let hh = TILE_H * 0.5 * self.zoom * u;
-        let sx = (wx - wy) * hw + (self.view_w as f32 * 0.5) + self.cam_x;
-        let cy_anchor = if self.is_portrait() { 0.43 } else { 0.48 };
-        let sy = (wx + wy) * hh - wz * ELEV_PX * self.zoom * u + (self.view_h as f32 * cy_anchor) + self.cam_y;
-        (sx, sy)
-    }
-
-    pub fn tile_top_diamond(&self, p: GridPos, height: i32) -> [(f32, f32); 4] {
-        let u = self.ui_scale();
-        let (cx, cy) = self.world_to_screen(p.x as f32, p.y as f32, height as f32);
-        let hw = TILE_W * 0.5 * self.zoom * u;
-        let hh = TILE_H * 0.5 * self.zoom * u;
-        [(cx, cy - hh), (cx + hw, cy), (cx, cy + hh), (cx - hw, cy)]
     }
 
     pub fn pick_tile(&self, mx: f32, my: f32) -> Option<GridPos> {
@@ -633,16 +362,24 @@ impl Game {
         let nw = self.wave + 1;
         let total = 6 + nw as usize * 3;
         if nw % 10 == 0 {
-            format!("Wave {}  •  {} foes + Dracula", nw, total.saturating_sub(1))
+            format!("Wave {} • Dracula Boss", nw)
         } else if nw >= 7 {
-            format!("Wave {}  •  {} foes (Knights)", nw, total)
+            format!("Wave {} • {} Armored + Shielded", nw, total)
         } else if nw >= 4 {
-            format!("Wave {}  •  {} foes (Imps)", nw, total)
+            format!("Wave {} • {} Shielded Imps", nw, total)
         } else if nw >= 2 {
-            format!("Wave {}  •  {} foes (Beetles)", nw, total)
+            format!("Wave {} • {} Armored Beetles", nw, total)
         } else {
-            format!("Wave {}  •  {} Bats", nw, total)
+            format!("Wave {} • {} Bats", nw, total)
         }
+    }
+
+    pub fn is_buildable(&self, pos: GridPos) -> bool {
+        let Some(tile) = self.tiles.get(&pos) else {
+            return false;
+        };
+        (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
+            && !self.towers.iter().any(|t| t.pos == pos)
     }
 
     pub fn tower_cost(&self, kind: TowerKind) -> i32 {
@@ -669,9 +406,6 @@ impl Game {
     pub fn tower_damage(&self, kind: TowerKind, height: i32, level: u32) -> f32 {
         let mut dmg = kind.base_damage() * (1.0 + (level as f32 - 1.0) * 0.48);
         dmg *= self.mods.dmg_mult;
-        if kind == TowerKind::Ballista {
-            dmg *= self.mods.ballista_dmg;
-        }
         dmg *= 1.0 + (height.max(0) as f32) * self.mods.elev_bonus;
         dmg
     }
@@ -680,11 +414,24 @@ impl Game {
         let mut dmg = self.tower_damage(t.kind, t.height, t.level);
         match (t.kind, t.branch) {
             (TowerKind::Ballista, TowerBranch::B) => dmg *= 1.55,
-            (TowerKind::Mortar, TowerBranch::B) => dmg *= 1.65,
-            (TowerKind::Prism, TowerBranch::A) => dmg *= 1.55,
+            (TowerKind::Prism, TowerBranch::A) => dmg *= 1.60,
             _ => {}
         }
         dmg
+    }
+
+    pub fn tower_multipliers_for(&self, t: &Tower) -> (f32, f32, f32) {
+        let (mut hp, mut ar, mut sh) = t.kind.dmg_profile();
+        hp *= self.mods.vs_hp_mult;
+        ar *= self.mods.vs_armor_mult;
+        sh *= self.mods.vs_shield_mult;
+        match (t.kind, t.branch) {
+            (TowerKind::Mortar, TowerBranch::B) => hp *= 1.70,
+            (TowerKind::Prism, TowerBranch::B) => sh *= 1.80,
+            (TowerKind::Shredder, TowerBranch::B) => ar *= 1.90,
+            _ => {}
+        }
+        (hp, ar, sh)
     }
 
     pub fn tower_cooldown(&self, kind: TowerKind, level: u32) -> f32 {
@@ -706,27 +453,29 @@ impl Game {
         (tower.kind.base_cost() as f32 * (0.85 * tower.level as f32)) as i32
     }
 
+    pub fn has_card(&self, id: CardId) -> bool {
+        self.drafted_cards.iter().any(|c| c.0 == id)
+    }
+
     pub fn update(&mut self, dt_raw: f32, input: &InputState) {
         let dt_ui = dt_raw.min(0.05);
         self.time += dt_ui;
-        self.cube_bob = (self.time * 3.2).sin();
-        self.cube_hop = (self.cube_hop - dt_ui * 5.5).max(0.0);
+        self.cube_bob = (self.time * 3.0).sin();
+        self.cube_hop = (self.cube_hop - dt_ui * 5.0).max(0.0);
         self.cube_flash = (self.cube_flash - dt_ui * 4.0).max(0.0);
         self.cube_hurt_timer = (self.cube_hurt_timer - dt_ui * 3.0).max(0.0);
         self.shake = (self.shake - dt_ui * 24.0).max(0.0);
-
         if self.cube_quip_timer > 0.0 {
             self.cube_quip_timer = (self.cube_quip_timer - dt_ui).max(0.0);
         }
 
-        // True 3D perspective camera controls (pan relative to camera yaw, orbit, pitch, zoom)
+        // Camera controls
         if self.phase == Phase::Title {
             self.camera.yaw = 0.7854 + (self.time * 0.16).sin() * 0.28;
         } else {
             self.camera.yaw += input.orbit_delta;
             self.camera.pitch = (self.camera.pitch + input.pitch_delta).clamp(0.40, 1.22);
 
-            // Forward & right vectors on XZ ground plane
             let fwd_x = -self.camera.yaw.cos();
             let fwd_z = -self.camera.yaw.sin();
             let right_x = -fwd_z;
@@ -767,108 +516,66 @@ impl Game {
             return;
         }
 
-        // Top bar clicks (only when using legacy internal 2D rects)
-        if input.left_click && !self.use_external_ui && self.phase != Phase::Title {
-            if self.top_bar_speed_rect().contains(input.mouse_x, input.mouse_y) {
-                self.cycle_speed();
-                return;
-            }
-            if self.top_bar_mute_rect().contains(input.mouse_x, input.mouse_y) {
-                self.muted = !self.muted;
-                return;
-            }
-        }
-
         match self.phase {
             Phase::Title => {
-                self.cube_angle = self.time * 0.55;
-                if input.key_space
-                    || (input.left_click
-                        && self.title_play_rect().contains(input.mouse_x, input.mouse_y))
-                {
+                self.cube_angle = 0.52 + (self.time * 0.4).sin() * 0.35;
+                if input.key_space {
                     self.start_new_run();
-                } else if input.left_click
-                    && self.title_tech_rect().contains(input.mouse_x, input.mouse_y)
-                {
-                    self.prev_phase = Phase::Title;
-                    self.phase = Phase::TechTree;
                 }
                 return;
             }
             Phase::TechTree => {
-                if input.key_escape
-                    || (input.left_click
-                        && self.tech_back_rect().contains(input.mouse_x, input.mouse_y))
-                {
+                if input.key_escape {
                     self.phase = Phase::Title;
-                    return;
-                }
-                if input.left_click {
-                    for (i, node) in MetaNode::ALL.iter().enumerate() {
-                        if self.tech_node_rect(i).contains(input.mouse_x, input.mouse_y) {
-                            if self.meta.buy(*node) {
-                                self.sfx_queue.push(Sfx::Upgrade);
-                            }
-                            return;
-                        }
-                    }
                 }
                 return;
             }
             Phase::ChooseBranch => {
-                let picked = if input.key_1 {
-                    Some(TowerBranch::A)
+                if input.key_1 {
+                    self.ui_action(12, 0);
                 } else if input.key_2 {
-                    Some(TowerBranch::B)
-                } else if input.left_click {
-                    if self.branch_rect(0).contains(input.mouse_x, input.mouse_y) {
-                        Some(TowerBranch::A)
-                    } else if self.branch_rect(1).contains(input.mouse_x, input.mouse_y) {
-                        Some(TowerBranch::B)
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                };
-                if let Some(br) = picked {
-                    if let Some(tid) = self.branch_tower_id.take() {
-                        let mut burst_pos = None;
-                        if let Some(t) = self.towers.iter_mut().find(|t| t.id == tid) {
-                            t.branch = br;
-                            burst_pos = Some((t.pos.x as f32, t.pos.y as f32, t.height as f32 + 1.0));
-                        }
-                        if let Some((bx, by, bz)) = burst_pos {
-                            self.spawn_burst(bx, by, bz, 20, 0xFFF5_9E0B);
-                        }
-                    }
-                    self.sfx_queue.push(Sfx::Card);
-                    self.phase = self.prev_phase;
+                    self.ui_action(12, 1);
                 }
                 self.update_particles(dt_ui);
                 return;
             }
             Phase::GameOver | Phase::Victory => {
-                if input.key_space
-                    || (input.left_click
-                        && self.end_retry_rect().contains(input.mouse_x, input.mouse_y))
-                {
+                if input.key_space {
                     self.start_new_run();
-                } else if input.left_click
-                    && self.end_tech_rect().contains(input.mouse_x, input.mouse_y)
-                {
-                    self.phase = Phase::TechTree;
                 }
                 self.update_particles(dt_ui);
                 return;
             }
             Phase::DraftCard => {
-                self.handle_card_input(input);
+                if input.key_1 {
+                    self.ui_action(10, 0);
+                } else if input.key_2 {
+                    self.ui_action(10, 1);
+                } else if input.key_3 {
+                    self.ui_action(10, 2);
+                }
                 self.update_particles(dt_ui);
                 return;
             }
             Phase::ExpandPath => {
-                self.handle_expand_input(input);
+                self.hover_tile = self.pick_tile(input.mouse_x, input.mouse_y);
+                if input.key_1 {
+                    self.ui_action(11, 0);
+                } else if input.key_2 {
+                    self.ui_action(11, 1);
+                } else if input.key_3 {
+                    self.ui_action(11, 2);
+                } else if input.left_click {
+                    if let Some(hp) = self.hover_tile {
+                        if let Some(idx) = self
+                            .expand_choices
+                            .iter()
+                            .position(|c| c.anchor_pos == hp || c.portal_pos == hp)
+                        {
+                            self.ui_action(11, idx as u32);
+                        }
+                    }
+                }
                 self.update_particles(dt_ui);
                 return;
             }
@@ -882,8 +589,6 @@ impl Game {
         } else {
             dt_ui
         };
-
-        // Run simulation in small fixed-like steps for crisp projectiles at 2x/3x speed
         let steps = if self.phase == Phase::Wave {
             self.speed_mult.max(1)
         } else {
@@ -903,63 +608,13 @@ impl Game {
         };
     }
 
-    fn handle_card_input(&mut self, input: &InputState) {
-        let count = self.card_choices.len();
-        let picked = if input.key_1 && count >= 1 {
-            Some(0)
-        } else if input.key_2 && count >= 2 {
-            Some(1)
-        } else if input.key_3 && count >= 3 {
-            Some(2)
-        } else if input.left_click {
-            (0..count).find(|&i| self.card_rect(i, count).contains(input.mouse_x, input.mouse_y))
-        } else {
-            None
-        };
-
-        if let Some(i) = picked {
-            let card = self.card_choices[i].clone();
-            self.apply_card(card.id);
-            self.card_choices.clear();
-            self.sfx_queue.push(Sfx::Card);
-            self.generate_expand_choices();
-            self.phase = Phase::ExpandPath;
-        }
-    }
-
-    fn handle_expand_input(&mut self, input: &InputState) {
-        let count = self.expand_choices.len();
-        let picked = if input.key_1 && count >= 1 {
-            Some(0)
-        } else if input.key_2 && count >= 2 {
-            Some(1)
-        } else if input.key_3 && count >= 3 {
-            Some(2)
-        } else if input.left_click {
-            (0..count).find(|&i| self.card_rect(i, count).contains(input.mouse_x, input.mouse_y))
-        } else {
-            None
-        };
-
-        if let Some(i) = picked {
-            let choice = self.expand_choices[i].clone();
-            self.apply_expand(&choice);
-            self.expand_choices.clear();
-            self.sfx_queue.push(Sfx::Expand);
-            self.phase = Phase::Build;
-            if choice.split {
-                self.say_quip("WHOA. FORKED LANE. MORE GOLD.");
-            }
-        }
-    }
-
     fn handle_play_input(&mut self, input: &InputState) {
-        if input.key_escape {
-            self.selected_build = None;
+        if input.key_escape || input.right_click {
+            self.selected_tile = None;
             self.selected_tower = None;
         }
 
-        // Tower hotkeys
+        // Hotkeys [1]-[4]: build directly onto the currently selected tile!
         let hotkeys = [
             (input.key_1, 0usize),
             (input.key_2, 1usize),
@@ -968,8 +623,11 @@ impl Game {
         ];
         for (pressed, idx) in hotkeys {
             if pressed && self.unlocked_towers[idx] {
-                self.selected_build = Some(TowerKind::ALL[idx]);
-                self.selected_tower = None;
+                if let Some(pos) = self.selected_tile {
+                    if self.try_build_tower(TowerKind::ALL[idx], pos) {
+                        self.selected_tile = None;
+                    }
+                }
             }
         }
 
@@ -994,85 +652,50 @@ impl Game {
 
         self.hover_tile = self.pick_tile(input.mouse_x, input.mouse_y);
 
-        if input.right_click {
-            self.selected_build = None;
-            self.selected_tower = None;
-        }
-
         if !input.left_click {
             return;
         }
 
-        // Check bottom HUD buttons first (only when not using external HUD)
-        if !self.use_external_ui {
-            if self.phase == Phase::Build && self.wave_btn_rect().contains(input.mouse_x, input.mouse_y) {
-                self.start_next_wave();
-                return;
-            }
-            for i in 0..4 {
-                if self.tower_btn_rect(i).contains(input.mouse_x, input.mouse_y) {
-                    if self.unlocked_towers[i] {
-                        self.selected_build = Some(TowerKind::ALL[i]);
-                        self.selected_tower = None;
-                    }
-                    return;
-                }
-            }
-            if self.selected_tower.is_some() {
-                if self.sel_upgrade_rect().contains(input.mouse_x, input.mouse_y) {
-                    self.upgrade_selected();
-                    return;
-                }
-                if self.sel_sell_rect().contains(input.mouse_x, input.mouse_y) {
-                    self.sell_selected();
-                    return;
-                }
-                if self.sel_target_rect().contains(input.mouse_x, input.mouse_y) {
-                    if let Some(id) = self.selected_tower {
-                        if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
-                            t.target_mode = t.target_mode.next();
-                        }
-                    }
-                    return;
-                }
-            }
-        }
-
-        // Otherwise click inside the 3D tile world
+        // Click on 3D world -> open contextual tower inspector OR contextual build popover!
         if let Some(pos) = self.hover_tile {
             if let Some(existing) = self.towers.iter().find(|t| t.pos == pos) {
                 self.selected_tower = Some(existing.id);
-                self.selected_build = None;
-                return;
-            }
-            if let Some(kind) = self.selected_build {
-                self.try_build_tower(kind, pos);
+                self.selected_tile = None;
+            } else if self.is_buildable(pos) {
+                if self.selected_tile == Some(pos) {
+                    self.selected_tile = None;
+                } else {
+                    self.selected_tile = Some(pos);
+                    self.selected_tower = None;
+                }
             } else {
+                self.selected_tile = None;
                 self.selected_tower = None;
             }
         } else {
+            self.selected_tile = None;
             self.selected_tower = None;
         }
     }
 
     pub fn try_build_tower(&mut self, kind: TowerKind, pos: GridPos) -> bool {
-        let Some(tile) = self.tiles.get(&pos).cloned() else {
-            return false;
-        };
-        if tile.kind != TileKind::Grass && tile.kind != TileKind::Pine {
+        if !self.is_buildable(pos) {
             return false;
         }
-        if self.towers.iter().any(|t| t.pos == pos) {
-            return false;
-        }
+        let tile = self.tiles.get(&pos).cloned().unwrap();
         let cost = self.tower_cost(kind);
         if self.gold < cost {
-            self.spawn_float(pos.x as f32, pos.y as f32, tile.height as f32 + 1.1, "NO GOLD".into(), 0xFFFF_7070);
+            self.spawn_float(
+                pos.x as f32,
+                pos.y as f32,
+                tile.height as f32 + 1.1,
+                "Not enough gold".into(),
+                0xFFF4_3F5E,
+            );
             return false;
         }
 
         self.gold -= cost;
-        // Clear pine tree if building on top of it
         if let Some(t) = self.tiles.get_mut(&pos) {
             t.kind = TileKind::Grass;
         }
@@ -1095,14 +718,15 @@ impl Game {
             beam_timer: 0.0,
         });
         self.selected_tower = Some(id);
+        self.selected_tile = None;
         self.sfx_queue.push(Sfx::Build);
-        self.spawn_burst(pos.x as f32, pos.y as f32, tile.height as f32 + 0.5, 14, 0xFF8BE9FF);
+        self.spawn_burst(pos.x as f32, pos.y as f32, tile.height as f32 + 0.5, 14, 0xFF5E_EAD4);
         self.spawn_float(
             pos.x as f32,
             pos.y as f32,
             tile.height as f32 + 1.4,
-            format!("-{}", cost),
-            0xFFFF_D166,
+            format!("-{}g", cost),
+            0xFFFDE047,
         );
         true
     }
@@ -1134,8 +758,8 @@ impl Game {
             t.branch != TowerBranch::None,
         );
         self.sfx_queue.push(Sfx::Upgrade);
-        self.spawn_burst(tx, ty, tz + 0.8, 18, 0xFFFF_E066);
-        self.spawn_float(tx, ty, tz + 1.7, format!("LV {}!", lv), 0xFFFF_E066);
+        self.spawn_burst(tx, ty, tz + 0.8, 18, 0xFFFDE047);
+        self.spawn_float(tx, ty, tz + 1.7, format!("Lv {}", lv), 0xFFFDE047);
         if lv == 3 && !has_branch {
             self.prev_phase = self.phase;
             self.branch_tower_id = Some(tid);
@@ -1160,8 +784,8 @@ impl Game {
             t.pos.x as f32,
             t.pos.y as f32,
             t.height as f32 + 1.2,
-            format!("+{}G", refund),
-            0xFF90FF90,
+            format!("+{}g", refund),
+            0xFF4A_DE80,
         );
         true
     }
@@ -1172,6 +796,7 @@ impl Game {
         }
         self.wave += 1;
         self.phase = Phase::Wave;
+        self.selected_tile = None;
         self.spawn_queue.clear();
         self.spawn_timer = 0.25;
 
@@ -1190,14 +815,13 @@ impl Game {
             } else {
                 EnemyKind::Bat
             };
-            let delay = (0.78 - self.wave as f32 * 0.025).max(0.28);
+            let delay = (0.76 - self.wave as f32 * 0.024).max(0.28);
             self.spawn_queue.push((lane, kind, delay));
         }
 
-        // Extra boss wave drama
         if self.wave % 10 == 0 {
-            self.say_quip("UM... IS THAT DRACULA?");
-        } else if self.wave == 1 || self.rng.chance(0.45) {
+            self.say_quip("Um... is that Dracula?");
+        } else if self.wave == 1 || self.rng.chance(0.35) {
             self.say_random_quip();
         }
         self.sfx_queue.push(Sfx::WaveStart);
@@ -1207,16 +831,21 @@ impl Game {
         let Some(lane) = self.lanes.get(lane_idx) else {
             return;
         };
-        let scale = 1.0 + (self.wave.saturating_sub(1) as f32) * 0.30
-            + ((self.wave as f32).powf(1.82) * 0.095);
-        let (base_hp, armor, speed, reward, keep_dmg) = match kind {
-            EnemyKind::Bat => (56.0, 0.0, 1.68, 4, 8),
-            EnemyKind::Beetle => (118.0, 8.0, 1.15, 6, 12),
-            EnemyKind::Imp => (86.0, 4.0, 2.02, 7, 10),
-            EnemyKind::Knight => (290.0, 22.0, 0.88, 14, 22),
-            EnemyKind::Dracula => (1750.0, 24.0, 0.78, 90, 50),
+        let scale = 1.0
+            + (self.wave.saturating_sub(1) as f32) * 0.26
+            + ((self.wave as f32).powf(1.75) * 0.075);
+
+        // True 3-layer defenses: (health, armor_hp, shield_hp, speed, reward, keep_dmg)
+        let (hp0, arm0, shd0, speed, reward, keep_dmg) = match kind {
+            EnemyKind::Bat => (54.0, 0.0, 0.0, 1.58, 5, 8),
+            EnemyKind::Beetle => (74.0, 68.0, 0.0, 1.12, 7, 12),
+            EnemyKind::Imp => (58.0, 0.0, 64.0, 1.88, 8, 10),
+            EnemyKind::Knight => (165.0, 145.0, 95.0, 0.85, 16, 22),
+            EnemyKind::Dracula => (960.0, 620.0, 520.0, 0.74, 100, 50),
         };
-        let max_hp = base_hp * scale;
+        let max_hp = hp0 * scale;
+        let max_armor = arm0 * scale;
+        let max_shield = shd0 * scale;
         let p0 = lane.path[0];
         let z0 = self.tiles.get(&p0).map(|t| t.height as f32).unwrap_or(0.0);
         let id = self.next_id;
@@ -1228,13 +857,16 @@ impl Game {
             progress: 0.0,
             hp: max_hp,
             max_hp,
-            armor,
+            armor_hp: max_armor,
+            max_armor,
+            shield_hp: max_shield,
+            max_shield,
+            shield_regen_delay: 0.0,
             speed,
             reward,
             keep_dmg,
             slow_timer: 0.0,
             slow_factor: 1.0,
-            burn_timer: 0.0,
             hit_flash: 0.0,
             bob_phase: self.rng.next_f32() * 6.28,
             x: p0.x as f32,
@@ -1244,7 +876,6 @@ impl Game {
     }
 
     fn step_sim(&mut self, dt: f32) {
-        // Spawning
         if self.phase == Phase::Wave && !self.spawn_queue.is_empty() {
             self.spawn_timer -= dt;
             if self.spawn_timer <= 0.0 {
@@ -1254,8 +885,9 @@ impl Game {
             }
         }
 
-        // Move enemies along their lane paths
-        let mut reached_keep: Vec<(usize, i32, f32, f32, f32)> = Vec::new();
+        // Advance enemies + shield regeneration
+        let mut reached_keep: Vec<(i32, f32, f32, f32)> = Vec::new();
+        let mut closest_enemy_dir: Option<(f32, f32, f32)> = None;
         for e in &mut self.enemies {
             e.hit_flash = (e.hit_flash - dt * 5.0).max(0.0);
             e.bob_phase += dt * 7.0;
@@ -1265,11 +897,18 @@ impl Game {
                     e.slow_factor = 1.0;
                 }
             }
+            if e.max_shield > 0.0 && e.shield_hp < e.max_shield {
+                e.shield_regen_delay -= dt;
+                if e.shield_regen_delay <= 0.0 {
+                    e.shield_hp = (e.shield_hp + e.max_shield * 0.07 * dt).min(e.max_shield);
+                }
+            }
+
             if let Some(lane) = self.lanes.get(e.lane) {
                 let max_prog = (lane.path.len().saturating_sub(1)) as f32;
                 e.progress += e.speed * e.slow_factor * dt;
                 if e.progress >= max_prog {
-                    reached_keep.push((e.id as usize, e.keep_dmg, e.x, e.y, e.z));
+                    reached_keep.push((e.keep_dmg, e.x, e.y, e.z));
                     e.hp = -9999.0;
                 } else {
                     let i0 = e.progress.floor() as usize;
@@ -1282,18 +921,35 @@ impl Game {
                     e.x = p0.x as f32 + (p1.x - p0.x) as f32 * f;
                     e.y = p0.y as f32 + (p1.y - p0.y) as f32 * f;
                     e.z = z0 + (z1 - z0) * f;
+                    let d2 = e.x * e.x + e.y * e.y;
+                    if closest_enemy_dir.map(|c| d2 < c.2).unwrap_or(true) {
+                        closest_enemy_dir = Some((e.x, e.y, d2));
+                    }
                 }
             }
         }
 
-        // Apply keep damage
-        for (_eid, dmg, ex, ey, ez) in reached_keep {
+        // Pure Mascot Cube smoothly turns his shades to watch the closest approaching enemy!
+        if let Some((ex, ey, _)) = closest_enemy_dir {
+            let target_ang = ey.atan2(ex);
+            let mut diff = target_ang - self.cube_angle;
+            while diff > std::f32::consts::PI {
+                diff -= std::f32::consts::TAU;
+            }
+            while diff < -std::f32::consts::PI {
+                diff += std::f32::consts::TAU;
+            }
+            self.cube_angle += diff * (dt * 4.5).min(1.0);
+        }
+
+        for (dmg, ex, ey, ez) in reached_keep {
             self.keep_hp = (self.keep_hp - dmg).max(0);
-            self.shake = 10.0;
+            self.shake = 11.0;
+            self.cube_hop = 0.85;
             self.cube_hurt_timer = 1.0;
             self.sfx_queue.push(Sfx::KeepHit);
-            self.spawn_burst(ex, ey, ez + 0.5, 16, 0xFFFF_5A6E);
-            self.spawn_float(0.0, 0.0, 4.4, format!("-{}", dmg), 0xFFFF_5A6E);
+            self.spawn_burst(ex, ey, ez + 0.5, 16, 0xFFF4_3F5E);
+            self.spawn_float(0.0, 0.0, 4.4, format!("-{} HP", dmg), 0xFFF4_3F5E);
             if self.keep_hp <= 0 {
                 self.finish_run(false);
                 return;
@@ -1301,51 +957,7 @@ impl Game {
         }
         self.enemies.retain(|e| e.hp > 0.0);
 
-        // The Cube defends the Keep as a weak emergency last-line cannon (not a solo carry!)
-        self.cube_cooldown -= dt;
-        if self.cube_cooldown <= 0.0 && !self.enemies.is_empty() {
-            let cube_range = 2.45 + self.mods.range_bonus * 0.2;
-            let mut best: Option<(u32, f32, f32, f32, f32)> = None;
-            for e in &self.enemies {
-                let d2 = e.x * e.x + e.y * e.y;
-                if d2 <= cube_range * cube_range {
-                    if best.map(|b| d2 < b.4).unwrap_or(true) {
-                        best = Some((e.id, e.x, e.y, e.z, d2));
-                    }
-                }
-            }
-            if let Some((tid, ex, ey, ez, _)) = best {
-                self.cube_angle = ey.atan2(ex);
-                self.cube_hop = 1.0;
-                self.cube_flash = 1.0;
-                self.cube_cooldown = (1.38 / self.mods.cube_rate).max(0.45);
-                let dmg = (9.0 + self.wave as f32 * 1.1) * self.mods.dmg_mult;
-                self.projectiles.push(Projectile {
-                    kind: ProjKind::CubeShard,
-                    x: 0.0,
-                    y: 0.0,
-                    z: 4.15,
-                    start_x: 0.0,
-                    start_y: 0.0,
-                    start_z: 4.15,
-                    target_id: tid,
-                    tx: ex,
-                    ty: ey,
-                    tz: ez + 0.35,
-                    t: 0.0,
-                    duration: 0.22,
-                    damage: dmg,
-                    splash: 0.0,
-                    slow: 0.25 + self.mods.slow_bonus,
-                    armor_pierce: 4.0,
-                    is_crit: false,
-                    tower_id: 0,
-                });
-                self.sfx_queue.push(Sfx::Shoot);
-            }
-        }
-
-        // Tower targeting & firing
+        // Tower targeting & firing (100% of damage comes from YOUR towers!)
         let tower_count = self.towers.len();
         for ti in 0..tower_count {
             let (id, kind, pos, height, branch, mode) = {
@@ -1359,8 +971,7 @@ impl Game {
                 continue;
             }
             let range = self.tower_range_for(&self.towers[ti]);
-            let target_idx = self.find_target(pos, range, mode);
-            let Some(ei) = target_idx else {
+            let Some(ei) = self.find_target(pos, range, mode) else {
                 continue;
             };
             let (eid, ex, ey, ez) = {
@@ -1371,6 +982,7 @@ impl Game {
             let dy = ey - pos.y as f32;
             let angle = dy.atan2(dx);
             let dmg_base = self.tower_damage_for(&self.towers[ti]);
+            let (m_hp, m_ar, m_sh) = self.tower_multipliers_for(&self.towers[ti]);
             let is_crit = self.rng.chance(self.mods.crit_chance);
             let dmg = if is_crit { dmg_base * 1.85 } else { dmg_base };
 
@@ -1385,11 +997,11 @@ impl Game {
                     t.beam_target = Some((ex, ey, ez + 0.4));
                     t.beam_timer = 0.22;
                     let slow = if branch == TowerBranch::B {
-                        0.60
+                        0.55
                     } else {
-                        0.36 + self.mods.slow_bonus
+                        0.34 + self.mods.slow_bonus
                     };
-                    self.damage_enemy(eid, dmg, 6.0, slow, is_crit, id);
+                    self.damage_enemy(eid, dmg, m_hp, m_ar, m_sh, slow, is_crit, id);
                     self.sfx_queue.push(Sfx::Laser);
                 }
                 TowerKind::Ballista => {
@@ -1406,11 +1018,13 @@ impl Game {
                         ty: ey,
                         tz: ez + 0.35,
                         t: 0.0,
-                        duration: (dx.hypot(dy) / 11.0).clamp(0.10, 0.38),
+                        duration: (dx.hypot(dy) / 11.5).clamp(0.09, 0.36),
                         damage: dmg,
+                        mult_hp: m_hp,
+                        mult_armor: m_ar,
+                        mult_shield: m_sh,
                         splash: 0.0,
                         slow: self.mods.slow_bonus,
-                        armor_pierce: 2.0,
                         is_crit,
                         tower_id: id,
                     });
@@ -1435,18 +1049,19 @@ impl Game {
                         ty: ey,
                         tz: ez + 0.15,
                         t: 0.0,
-                        duration: 0.56,
+                        duration: 0.54,
                         damage: dmg,
+                        mult_hp: m_hp,
+                        mult_armor: m_ar,
+                        mult_shield: m_sh,
                         splash: 1.55 + self.mods.splash_bonus + extra_splash,
-                        slow: 0.25 + self.mods.slow_bonus + extra_slow,
-                        armor_pierce: 4.0,
+                        slow: 0.22 + self.mods.slow_bonus + extra_slow,
                         is_crit,
                         tower_id: id,
                     });
                     self.sfx_queue.push(Sfx::Mortar);
                 }
                 TowerKind::Shredder => {
-                    let pierce = if branch == TowerBranch::B { 56.0 } else { 28.0 };
                     self.projectiles.push(Projectile {
                         kind: ProjKind::ShredDisc,
                         x: pos.x as f32,
@@ -1460,11 +1075,13 @@ impl Game {
                         ty: ey,
                         tz: ez + 0.35,
                         t: 0.0,
-                        duration: (dx.hypot(dy) / 9.0).clamp(0.12, 0.34),
+                        duration: (dx.hypot(dy) / 9.5).clamp(0.11, 0.32),
                         damage: dmg,
+                        mult_hp: m_hp,
+                        mult_armor: m_ar,
+                        mult_shield: m_sh,
                         splash: 0.0,
                         slow: 0.0,
-                        armor_pierce: pierce,
                         is_crit,
                         tower_id: id,
                     });
@@ -1473,7 +1090,6 @@ impl Game {
             }
         }
 
-        // Advance projectiles
         let mut landed: Vec<Projectile> = Vec::new();
         for p in &mut self.projectiles {
             if let Some(e) = self.enemies.iter().find(|e| e.id == p.target_id) {
@@ -1486,8 +1102,7 @@ impl Game {
             p.x = p.start_x + (p.tx - p.start_x) * f;
             p.y = p.start_y + (p.ty - p.start_y) * f;
             let arc = match p.kind {
-                ProjKind::MortarShell => 2.8 * f * (1.0 - f) * 4.0,
-                ProjKind::CubeShard => 0.7 * f * (1.0 - f) * 4.0,
+                ProjKind::MortarShell => 2.7 * f * (1.0 - f) * 4.0,
                 _ => 0.25 * f * (1.0 - f) * 4.0,
             };
             p.z = p.start_z + (p.tz - p.start_z) * f + arc;
@@ -1507,27 +1122,35 @@ impl Game {
                     max_radius: p.splash,
                     life: 0.32,
                     max_life: 0.32,
-                    color: 0xFF7BE0FF,
+                    color: 0xFF38_BDF8,
                 });
-                self.spawn_burst(p.tx, p.ty, p.tz, 14, 0xFF7BE0FF);
+                self.spawn_burst(p.tx, p.ty, p.tz, 14, 0xFF38_BDF8);
                 let hit_ids: Vec<u32> = self
                     .enemies
                     .iter()
-                    .filter(|e| {
-                        let d = (e.x - p.tx).hypot(e.y - p.ty);
-                        d <= p.splash
-                    })
+                    .filter(|e| (e.x - p.tx).hypot(e.y - p.ty) <= p.splash)
                     .map(|e| e.id)
                     .collect();
                 for eid in hit_ids {
-                    self.damage_enemy(eid, p.damage, p.armor_pierce, p.slow, p.is_crit, p.tower_id);
+                    self.damage_enemy(
+                        eid,
+                        p.damage,
+                        p.mult_hp,
+                        p.mult_armor,
+                        p.mult_shield,
+                        p.slow,
+                        p.is_crit,
+                        p.tower_id,
+                    );
                 }
-                self.shake = self.shake.max(3.5);
+                self.shake = self.shake.max(3.2);
             } else {
                 self.damage_enemy(
                     p.target_id,
                     p.damage,
-                    p.armor_pierce,
+                    p.mult_hp,
+                    p.mult_armor,
+                    p.mult_shield,
                     p.slow,
                     p.is_crit,
                     p.tower_id,
@@ -1537,23 +1160,25 @@ impl Game {
 
         self.update_particles(dt);
 
-        // Check wave clear
         if self.phase == Phase::Wave && self.spawn_queue.is_empty() && self.enemies.is_empty() {
             let crystal_count = self
                 .tiles
                 .values()
                 .filter(|t| t.kind == TileKind::Crystal)
                 .count() as i32;
-            let wave_bonus = (20 + self.wave as i32 * 6 + self.lanes.len() as i32 * 10)
-                + crystal_count * (3 + self.mods.crystal_bonus);
+            let interest = ((self.gold as f32) * self.mods.interest_rate).round() as i32;
+            let wave_bonus = (22 + self.wave as i32 * 6 + self.lanes.len() as i32 * 10)
+                + crystal_count * (3 + self.mods.crystal_bonus)
+                + interest;
             self.gold += wave_bonus;
             self.score += self.wave * 100;
+            self.cube_hop = 1.0; // Cube celebrates wave clear!
             self.spawn_float(
                 0.0,
                 0.0,
                 4.5,
-                format!("+{}G WAVE", wave_bonus),
-                0xFFFF_E066,
+                format!("+{}g Wave", wave_bonus),
+                0xFFFDE047,
             );
 
             if self.wave >= MAX_WAVES {
@@ -1601,7 +1226,9 @@ impl Game {
             }
             let s = match mode {
                 TargetMode::First => e.progress,
-                TargetMode::Strong => e.hp,
+                TargetMode::Strong => e.hp + e.armor_hp + e.shield_hp,
+                TargetMode::MostArmor => e.armor_hp * 10.0 + e.progress,
+                TargetMode::MostShield => e.shield_hp * 10.0 + e.progress,
                 TargetMode::Close => -d2,
             };
             if s > best_score {
@@ -1612,26 +1239,58 @@ impl Game {
         best_idx
     }
 
+    /// True 3-layer cascading damage: Shield (Cyan) -> Armor (Amber) -> Health (Red)!
     fn damage_enemy(
         &mut self,
         enemy_id: u32,
-        raw_dmg: f32,
-        armor_pierce: f32,
+        base_dmg: f32,
+        mult_hp: f32,
+        mult_armor: f32,
+        mult_shield: f32,
         slow: f32,
         is_crit: bool,
         tower_id: u32,
     ) {
         let mut died = None;
         if let Some(e) = self.enemies.iter_mut().find(|e| e.id == enemy_id) {
-            let eff_armor = (e.armor - armor_pierce).max(0.0);
-            let dmg = (raw_dmg - eff_armor * 0.45).max(4.0);
-            e.hp -= dmg;
+            let mut rem = base_dmg;
+            let mut total_dealt = 0.0;
+            let mut hit_col = 0xFFFF_FFFF;
+
+            // Layer 1: Shield
+            if e.shield_hp > 0.0 && rem > 0.0 {
+                let eff = rem * mult_shield;
+                let take = eff.min(e.shield_hp);
+                e.shield_hp -= take;
+                rem -= take / mult_shield.max(0.1);
+                total_dealt += take;
+                e.shield_regen_delay = 3.6;
+                hit_col = 0xFF38_BDF8;
+            }
+            // Layer 2: Armor
+            if e.armor_hp > 0.0 && rem > 0.0 {
+                let eff = rem * mult_armor;
+                let take = eff.min(e.armor_hp);
+                e.armor_hp -= take;
+                rem -= take / mult_armor.max(0.1);
+                total_dealt += take;
+                if hit_col == 0xFFFF_FFFF {
+                    hit_col = 0xFFF5_9E0B;
+                }
+            }
+            // Layer 3: Health
+            if rem > 0.0 {
+                let eff = rem * mult_hp;
+                e.hp -= eff;
+                total_dealt += eff;
+            }
+
             e.hit_flash = 1.0;
             if slow > 0.0 {
                 e.slow_factor = e.slow_factor.min((1.0 - slow).clamp(0.32, 0.95));
                 e.slow_timer = 1.8;
             }
-            if is_crit || self.rng.chance(0.45) {
+            if is_crit || self.rng.chance(0.42) {
                 self.floats.push(FloatText {
                     x: e.x,
                     y: e.y,
@@ -1640,11 +1299,11 @@ impl Game {
                     life: 0.55,
                     max_life: 0.55,
                     text: if is_crit {
-                        format!("{}!", dmg as i32)
+                        format!("{}!", total_dealt as i32)
                     } else {
-                        format!("{}", dmg as i32)
+                        format!("{}", total_dealt as i32)
                     },
-                    color: if is_crit { 0xFFFF_E066 } else { 0xFFFFFFFF },
+                    color: if is_crit { 0xFFFDE047 } else { hit_col },
                 });
             }
             if e.hp <= 0.0 {
@@ -1656,7 +1315,7 @@ impl Game {
 
         if let Some((ex, ey, ez, base_reward)) = died {
             self.enemies.retain(|e| e.id != enemy_id);
-            let lane_mult = 1.0 + (self.lanes.len().saturating_sub(1) as f32) * 0.12;
+            let lane_mult = 1.0 + (self.lanes.len().saturating_sub(1) as f32) * 0.15;
             let gold = (base_reward as f32 * self.mods.gold_mult * lane_mult).round() as i32;
             self.gold += gold;
             self.kills += 1;
@@ -1667,15 +1326,15 @@ impl Game {
                 self.xp -= self.xp_next;
                 self.run_level += 1;
                 self.xp_next = (self.xp_next as f32 * 1.38).round() as u32;
-                let bonus_g = 30 + (self.run_level as i32) * 10;
+                let bonus_g = 25 + (self.run_level as i32) * 8;
                 self.gold += bonus_g;
-                self.mods.dmg_mult += 0.06;
+                self.mods.dmg_mult += 0.05;
                 self.spawn_float(
                     0.0,
                     0.0,
                     5.0,
-                    format!("LV {}! +{}G +6% DMG", self.run_level, bonus_g),
-                    0xFF7C_3AED,
+                    format!("Lv {} +{}g", self.run_level, bonus_g),
+                    0xFFA8_55F7,
                 );
                 self.sfx_queue.push(Sfx::Upgrade);
             }
@@ -1685,8 +1344,8 @@ impl Game {
                 }
             }
             self.sfx_queue.push(Sfx::Kill);
-            self.spawn_burst(ex, ey, ez + 0.4, 12, 0xFFB87BFF);
-            self.spawn_float(ex, ey, ez + 1.3, format!("+{}", gold), 0xFFFF_D166);
+            self.spawn_burst(ex, ey, ez + 0.4, 12, 0xFFA8_55F7);
+            self.spawn_float(ex, ey, ez + 1.3, format!("+{}g", gold), 0xFFFDE047);
         }
     }
 
@@ -1739,135 +1398,193 @@ impl Game {
             y,
             z,
             vz: 1.35,
-            life: 0.9,
-            max_life: 0.9,
+            life: 0.85,
+            max_life: 0.85,
             text,
             color,
         });
     }
 
+    /// True Prerequisite Card Tree: Tier-2 synergies unlock only once their prerequisite card/tower is drafted!
     fn generate_card_choices(&mut self) {
         let mut pool = vec![
             Card {
-                id: CardId::GlobalDamage,
-                title: "SHARPER ICE",
-                subtitle: "ALL TOWERS",
-                stat_line: "+22% DAMAGE",
-                accent: 0xFF56CFE1,
+                id: CardId::HealthBane,
+                title: "Hollow Points",
+                subtitle: "Tier I • Health",
+                stat_line: "+25% vs Health",
+                tier: 1,
+                accent: 0xFFF4_3F5E,
             },
             Card {
-                id: CardId::GlobalFireRate,
-                title: "FAST THAW",
-                subtitle: "ALL TOWERS",
-                stat_line: "+18% FIRE RATE",
-                accent: 0xFF72EFDD,
+                id: CardId::ArmorBreaker,
+                title: "Rending Steel",
+                subtitle: "Tier I • Armor",
+                stat_line: "+28% vs Armor",
+                tier: 1,
+                accent: 0xFFF5_9E0B,
             },
             Card {
-                id: CardId::GlobalRange,
-                title: "CLEAR SKIES",
-                subtitle: "ALL TOWERS",
-                stat_line: "+0.55 RANGE",
-                accent: 0xFF90E0EF,
+                id: CardId::ShieldDisruptor,
+                title: "Arc Capacitors",
+                subtitle: "Tier I • Shield",
+                stat_line: "+28% vs Shield",
+                tier: 1,
+                accent: 0xFF38_BDF8,
             },
             Card {
-                id: CardId::Frostbite,
-                title: "FROSTBITE",
-                subtitle: "CHILL EFFECT",
-                stat_line: "+15% SLOW",
-                accent: 0xFF48CAE4,
+                id: CardId::RapidReload,
+                title: "Quick Crank",
+                subtitle: "Tier I • Speed",
+                stat_line: "+18% Fire Rate",
+                tier: 1,
+                accent: 0xFF5E_EAD4,
             },
             Card {
                 id: CardId::HighGroundMastery,
-                title: "HIGH GROUND",
-                subtitle: "ELEVATION",
-                stat_line: "+16% DMG/HEIGHT",
-                accent: 0xFF80ED99,
+                title: "Vantage Mastery",
+                subtitle: "Tier I • Elevation",
+                stat_line: "+15% DMG / Height",
+                tier: 1,
+                accent: 0xFF4A_DE80,
             },
             Card {
-                id: CardId::CritChance,
-                title: "GLINT SHADES",
-                subtitle: "CRITICALS",
-                stat_line: "+12% CRIT CHANCE",
-                accent: 0xFFFFD166,
+                id: CardId::Sightlines,
+                title: "Long Sightlines",
+                subtitle: "Tier I • Range",
+                stat_line: "+0.55 Range",
+                tier: 1,
+                accent: 0xFF93_C5FD,
             },
             Card {
-                id: CardId::BountyHunter,
-                title: "GOLD RUSH",
-                subtitle: "ECONOMY",
-                stat_line: "+22% KILL GOLD",
-                accent: 0xFFF4A261,
+                id: CardId::CritPrecision,
+                title: "Sharp Eye",
+                subtitle: "Tier I • Critical",
+                stat_line: "+12% Crit Chance",
+                tier: 1,
+                accent: 0xFFFDE047,
             },
             Card {
-                id: CardId::CubeOverdrive,
-                title: "COOLER CUBE",
-                subtitle: "KEEP HERO",
-                stat_line: "+45% CUBE RATE",
-                accent: 0xFF00F5D4,
+                id: CardId::GoldBounty,
+                title: "Bounty Ledger",
+                subtitle: "Tier I • Economy",
+                stat_line: "+22% Kill Gold",
+                tier: 1,
+                accent: 0xFFFB_923C,
             },
             Card {
-                id: CardId::KeepRepair,
-                title: "EXTRA ICE",
-                subtitle: "FROST KEEP",
-                stat_line: "HEAL +35 HP",
-                accent: 0xFF9EF01A,
-            },
-            Card {
-                id: CardId::BallistaVolley,
-                title: "HEAVY BOLTS",
-                subtitle: "BALLISTA",
-                stat_line: "+35% BALLISTA DMG",
-                accent: 0xFF64DFDF,
+                id: CardId::KeepFortify,
+                title: "Glacial Masonry",
+                subtitle: "Tier I • Keep",
+                stat_line: "Repair +35 Keep HP",
+                tier: 1,
+                accent: 0xFF34_D399,
             },
             Card {
                 id: CardId::CrystalTax,
-                title: "CRYSTAL TAX",
-                subtitle: "ECONOMY",
-                stat_line: "+6G / CRYSTAL",
-                accent: 0xFFB87BFF,
+                title: "Crystal Tithe",
+                subtitle: "Tier I • Economy",
+                stat_line: "+6g / Crystal / Wave",
+                tier: 1,
+                accent: 0xFFC0_84FC,
             },
         ];
 
+        // Tier II Prerequisite Synergy Cards!
+        if self.has_card(CardId::HealthBane) {
+            pool.push(Card {
+                id: CardId::ExecutionerBolts,
+                title: "Executioner",
+                subtitle: "Tier II • Synergy",
+                stat_line: "+45% vs Health • +10% Crit",
+                tier: 2,
+                accent: 0xFFFB_7185,
+            });
+        }
+        if self.has_card(CardId::ArmorBreaker) || self.unlocked_towers[3] {
+            pool.push(Card {
+                id: CardId::ShatterArmor,
+                title: "Armor Shatter",
+                subtitle: "Tier II • Synergy",
+                stat_line: "+50% vs Armor",
+                tier: 2,
+                accent: 0xFFFB_BF24,
+            });
+        }
+        if self.has_card(CardId::ShieldDisruptor) || self.unlocked_towers[2] {
+            pool.push(Card {
+                id: CardId::OverloadShields,
+                title: "Shield Overload",
+                subtitle: "Tier II • Synergy",
+                stat_line: "+55% vs Shield",
+                tier: 2,
+                accent: 0xFF22_D3EE,
+            });
+        }
         if self.unlocked_towers[1] {
             pool.push(Card {
-                id: CardId::MortarBlast,
-                title: "BIG SPLASH",
-                subtitle: "MORTAR",
-                stat_line: "+0.65 BLAST RADIUS",
-                accent: 0xFF4CC9F0,
+                id: CardId::CryoSplash,
+                title: "Cryo Siege",
+                subtitle: "Tier II • Mortar",
+                stat_line: "+0.70 Splash • +15% Slow",
+                tier: 2,
+                accent: 0xFF60_A5FA,
+            });
+        }
+        if self.has_card(CardId::GoldBounty) {
+            pool.push(Card {
+                id: CardId::WarChestInterest,
+                title: "War Chest",
+                subtitle: "Tier II • Economy",
+                stat_line: "+12% Gold Interest / Wave",
+                tier: 2,
+                accent: 0xFFFACC15,
+            });
+        }
+        if self.unlocked_towers[1] || self.unlocked_towers[2] {
+            pool.push(Card {
+                id: CardId::Frostbite,
+                title: "Deep Frostbite",
+                subtitle: "Tier II • Control",
+                stat_line: "+18% Global Slow",
+                tier: 2,
+                accent: 0xFF5E_EAD4,
             });
         }
 
-        // Strongly offer locked towers early so the build unfolds fast!
         let mut choices = Vec::new();
         let locked_order = [
             (
                 1,
                 Card {
                     id: CardId::UnlockMortar,
-                    title: "FROST MORTAR",
-                    subtitle: "UNLOCK TOWER [2]",
-                    stat_line: "LONG ARC + SPLASH",
-                    accent: 0xFF4CC9F0,
+                    title: "Frost Mortar",
+                    subtitle: "Unlock Tower",
+                    stat_line: "1.55× Health • Splash",
+                    tier: 2,
+                    accent: 0xFF38_BDF8,
                 },
             ),
             (
                 2,
                 Card {
                     id: CardId::UnlockPrism,
-                    title: "PRISM LASER",
-                    subtitle: "UNLOCK TOWER [3]",
-                    stat_line: "SLOWING BEAM",
-                    accent: 0xFFC77DFF,
+                    title: "Prism Obelisk",
+                    subtitle: "Unlock Tower",
+                    stat_line: "2.25× Shield • Slow Beam",
+                    tier: 2,
+                    accent: 0xFFC0_84FC,
                 },
             ),
             (
                 3,
                 Card {
                     id: CardId::UnlockShredder,
-                    title: "CUBE SHREDDER",
-                    subtitle: "UNLOCK TOWER [4]",
-                    stat_line: "ARMOR PIERCER",
-                    accent: 0xFFFF9F1C,
+                    title: "Brass Shredder",
+                    subtitle: "Unlock Tower",
+                    stat_line: "2.35× Armor • Rapid Saw",
+                    tier: 2,
+                    accent: 0xFFF5_9E0B,
                 },
             ),
         ];
@@ -1885,40 +1602,76 @@ impl Game {
         self.card_choices = choices;
     }
 
-    fn apply_card(&mut self, id: CardId) {
-        match id {
+    fn apply_card(&mut self, card: &Card) {
+        self.drafted_cards.push((card.id, card.title, card.stat_line, card.accent));
+        match card.id {
             CardId::UnlockMortar => {
                 self.unlocked_towers[1] = true;
-                self.selected_build = Some(TowerKind::Mortar);
-                self.say_quip("MORTAR UNLOCKED. BOOM.");
+                self.say_quip("Mortar unlocked. Health melter.");
             }
             CardId::UnlockPrism => {
                 self.unlocked_towers[2] = true;
-                self.selected_build = Some(TowerKind::Prism);
-                self.say_quip("PRISM LASER. SHINY.");
+                self.say_quip("Prism unlocked. Bye shields.");
             }
             CardId::UnlockShredder => {
                 self.unlocked_towers[3] = true;
-                self.selected_build = Some(TowerKind::Shredder);
-                self.say_quip("SHREDDER. BYE ARMOR.");
+                self.say_quip("Shredder unlocked. Bye armor.");
             }
-            CardId::GlobalDamage => self.mods.dmg_mult += 0.22,
-            CardId::GlobalFireRate => self.mods.rate_mult += 0.18,
-            CardId::GlobalRange => self.mods.range_bonus += 0.55,
-            CardId::Frostbite => self.mods.slow_bonus = (self.mods.slow_bonus + 0.15).min(0.55),
-            CardId::HighGroundMastery => self.mods.elev_bonus += 0.16,
-            CardId::CritChance => self.mods.crit_chance = (self.mods.crit_chance + 0.12).min(0.75),
-            CardId::BountyHunter => self.mods.gold_mult += 0.22,
-            CardId::CubeOverdrive => self.mods.cube_rate += 0.45,
-            CardId::KeepRepair => self.keep_hp = (self.keep_hp + 35).min(self.keep_max_hp),
-            CardId::BallistaVolley => self.mods.ballista_dmg += 0.35,
-            CardId::MortarBlast => self.mods.splash_bonus += 0.65,
+            CardId::HealthBane => self.mods.vs_hp_mult += 0.25,
+            CardId::ArmorBreaker => self.mods.vs_armor_mult += 0.28,
+            CardId::ShieldDisruptor => self.mods.vs_shield_mult += 0.28,
+            CardId::RapidReload => self.mods.rate_mult += 0.18,
+            CardId::HighGroundMastery => self.mods.elev_bonus += 0.15,
+            CardId::Sightlines => self.mods.range_bonus += 0.55,
+            CardId::CritPrecision => self.mods.crit_chance = (self.mods.crit_chance + 0.12).min(0.75),
+            CardId::GoldBounty => self.mods.gold_mult += 0.22,
+            CardId::KeepFortify => self.keep_hp = (self.keep_hp + 35).min(self.keep_max_hp),
+            CardId::ExecutionerBolts => {
+                self.mods.vs_hp_mult += 0.45;
+                self.mods.crit_chance = (self.mods.crit_chance + 0.10).min(0.75);
+            }
+            CardId::ShatterArmor => self.mods.vs_armor_mult += 0.50,
+            CardId::OverloadShields => self.mods.vs_shield_mult += 0.55,
+            CardId::CryoSplash => {
+                self.mods.splash_bonus += 0.70;
+                self.mods.slow_bonus = (self.mods.slow_bonus + 0.15).min(0.55);
+            }
+            CardId::WarChestInterest => self.mods.interest_rate += 0.12,
+            CardId::Frostbite => self.mods.slow_bonus = (self.mods.slow_bonus + 0.18).min(0.55),
             CardId::CrystalTax => self.mods.crystal_bonus += 6,
         }
     }
 
+    fn best_frontier_dir(&mut self, portal: GridPos, avoid: &[GridPos], prefer_sideways: bool) -> Option<(i32, i32)> {
+        let mut cands: Vec<((i32, i32), i32)> = Vec::new();
+        for (dx, dy) in DIRS {
+            let np = portal.add(dx, dy);
+            if np == GridPos::new(0, 0) || avoid.contains(&np) {
+                continue;
+            }
+            if let Some(t) = self.tiles.get(&np) {
+                if matches!(t.kind, TileKind::Path | TileKind::Portal | TileKind::Keep) {
+                    continue;
+                }
+            }
+            if self.towers.iter().any(|t| t.pos == np) {
+                continue;
+            }
+            let dist_gain = np.dist_sq(GridPos::new(0, 0)) - portal.dist_sq(GridPos::new(0, 0));
+            let score = if prefer_sideways {
+                -dist_gain.abs() + self.rng.range_i32(-2, 4)
+            } else {
+                dist_gain.clamp(-4, 8) + self.rng.range_i32(-2, 4)
+            };
+            cands.push(((dx, dy), score));
+        }
+        cands.sort_by(|a, b| b.1.cmp(&a.1));
+        cands.first().map(|c| c.0)
+    }
+
     fn generate_expand_choices(&mut self) {
         let mut choices = Vec::new();
+        let mut used_anchors: Vec<GridPos> = Vec::new();
         let can_split = self.lanes.len() < 4 && self.wave >= 2;
         let count = if self.lanes.len() >= 2 { 3 } else { 2 };
 
@@ -1926,41 +1679,45 @@ impl Game {
             let lane_index = i % self.lanes.len();
             let portal = self.lanes[lane_index].portal();
             let split = can_split && i == count - 1;
-            let (dx, dy) = DIRS[self.rng.range_usize(4)];
+            let dir = self
+                .best_frontier_dir(portal, &used_anchors, split)
+                .or_else(|| self.best_frontier_dir(portal, &[], split))
+                .unwrap_or((1, 0));
+            let anchor_pos = portal.add(dir.0, dir.1);
+            used_anchors.push(anchor_pos);
+
             let label = if split {
-                format!("FORK LANE {}", lane_index + 1)
+                format!("Fork Lane {}", lane_index + 1)
             } else {
-                format!("EXTEND LANE {}", lane_index + 1)
+                format!("Extend Lane {}", lane_index + 1)
             };
             let detail = if split {
-                "New portal (+12% gold)".into()
+                "+15% Kill Gold".into()
             } else {
-                "+2 path tiles & land".into()
+                "+2 Tiles".into()
             };
             choices.push(ExpandChoice {
                 lane_index,
                 split,
                 label,
                 detail,
-                preview_dir: (dx, dy),
+                preview_dir: dir,
                 portal_pos: portal,
+                anchor_pos,
             });
         }
-        // Always include one option if fewer
         self.expand_choices = choices;
     }
 
     fn apply_expand(&mut self, choice: &ExpandChoice) {
         let portal = self.lanes[choice.lane_index].portal();
-        // Shorter 2-tile extensions keep lanes readable & tactical, and splits can branch sideways!
         let steps = if choice.split { 3 } else { 2 };
-        let new_tiles = self.carve_path_from(portal, steps, choice.split);
+        let new_tiles = self.carve_path_from(portal, choice.preview_dir, steps, choice.split);
         if new_tiles.is_empty() {
             return;
         }
 
         if choice.split {
-            // Keep existing portal tile as Path, branch new lane off it!
             let tail = self.lanes[choice.lane_index].path.clone();
             let mut new_path: Vec<GridPos> = new_tiles.iter().rev().copied().collect();
             new_path.extend_from_slice(&tail);
@@ -1972,7 +1729,6 @@ impl Game {
                 split_from: Some(choice.lane_index),
             });
         } else {
-            // Cap lane growth at 18 tiles so enemies don't march endlessly off-screen
             if self.lanes[choice.lane_index].path.len() >= 18 {
                 if let Some(t) = self.tiles.get_mut(&portal) {
                     t.kind = TileKind::Portal;
@@ -1987,7 +1743,6 @@ impl Game {
             self.lanes[choice.lane_index].path = prefix;
         }
 
-        // Reveal rich surrounding terrain around every new tile
         for p in &new_tiles {
             for ox in -2..=2 {
                 for oy in -2..=2 {
@@ -1997,7 +1752,6 @@ impl Game {
                 }
             }
         }
-        // Guarantee a high ground perch near the new segment
         let tip = *new_tiles.last().unwrap();
         for (dx, dy) in DIRS {
             let side = tip.add(dx, dy);
@@ -2010,38 +1764,67 @@ impl Game {
         }
     }
 
-    fn carve_path_from(&mut self, start: GridPos, steps: usize, allow_sideways: bool) -> Vec<GridPos> {
+    fn carve_path_from(
+        &mut self,
+        start: GridPos,
+        first_dir: (i32, i32),
+        steps: usize,
+        allow_sideways: bool,
+    ) -> Vec<GridPos> {
         let mut out = Vec::new();
         let mut cur = start;
-        for _ in 0..steps {
-            let mut candidates: Vec<(GridPos, i32)> = Vec::new();
-            for (dx, dy) in DIRS {
-                let np = cur.add(dx, dy);
-                if np == GridPos::new(0, 0) {
-                    continue;
+        for step_i in 0..steps {
+            let next_opt = if step_i == 0 {
+                let first_p = cur.add(first_dir.0, first_dir.1);
+                let ok = first_p != GridPos::new(0, 0)
+                    && !self
+                        .tiles
+                        .get(&first_p)
+                        .map(|t| matches!(t.kind, TileKind::Path | TileKind::Portal | TileKind::Keep))
+                        .unwrap_or(false)
+                    && !self.towers.iter().any(|t| t.pos == first_p);
+                if ok {
+                    Some(first_p)
+                } else {
+                    None
                 }
-                if out.contains(&np) {
-                    continue;
-                }
-                if let Some(t) = self.tiles.get(&np) {
-                    if matches!(t.kind, TileKind::Path | TileKind::Portal | TileKind::Keep) {
+            } else {
+                None
+            };
+
+            let next = if let Some(p) = next_opt {
+                p
+            } else {
+                let mut candidates: Vec<(GridPos, i32)> = Vec::new();
+                for (dx, dy) in DIRS {
+                    let np = cur.add(dx, dy);
+                    if np == GridPos::new(0, 0) || out.contains(&np) {
                         continue;
                     }
+                    if let Some(t) = self.tiles.get(&np) {
+                        if matches!(t.kind, TileKind::Path | TileKind::Portal | TileKind::Keep) {
+                            continue;
+                        }
+                    }
+                    if self.towers.iter().any(|t| t.pos == np) {
+                        continue;
+                    }
+                    let dist_gain = np.dist_sq(GridPos::new(0, 0)) - cur.dist_sq(GridPos::new(0, 0));
+                    let noise = self.rng.range_i32(-4, 6);
+                    let score = if allow_sideways {
+                        noise
+                    } else {
+                        dist_gain.clamp(-4, 8) + noise
+                    };
+                    candidates.push((np, score));
                 }
-                if self.towers.iter().any(|t| t.pos == np) {
-                    continue;
+                if candidates.is_empty() {
+                    break;
                 }
-                // Mix outward & perpendicular growth across ALL 4 quadrants instead of marching strictly +X/+Y
-                let dist_gain = np.dist_sq(GridPos::new(0, 0)) - cur.dist_sq(GridPos::new(0, 0));
-                let noise = self.rng.range_i32(-4, 6);
-                let score = if allow_sideways { noise } else { dist_gain.clamp(-4, 8) + noise };
-                candidates.push((np, score));
-            }
-            if candidates.is_empty() {
-                break;
-            }
-            candidates.sort_by(|a, b| b.1.cmp(&a.1));
-            let next = candidates[0].0;
+                candidates.sort_by(|a, b| b.1.cmp(&a.1));
+                candidates[0].0
+            };
+
             let prev_h = self.tiles.get(&cur).map(|t| t.height).unwrap_or(0);
             let h = if self.rng.chance(0.25) {
                 (prev_h + self.rng.range_i32(-1, 1)).clamp(0, 1)
@@ -2067,21 +1850,14 @@ impl Game {
         out
     }
 
-    /// Execute a direct HUD action from the UI layer.
     pub fn ui_action(&mut self, action: u32, arg: u32) {
         match action {
-            // 1: Start / New Run
             1 => self.start_new_run(),
-            // 2: Open Tech Tree
             2 => {
                 self.prev_phase = self.phase;
                 self.phase = Phase::TechTree;
             }
-            // 3: Close Tech Tree -> Title
-            3 => {
-                self.phase = Phase::Title;
-            }
-            // 4: Buy Meta Node `arg`
+            3 => self.phase = Phase::Title,
             4 => {
                 if let Some(&node) = MetaNode::ALL.get(arg as usize) {
                     if self.meta.buy(node) {
@@ -2089,30 +1865,22 @@ impl Game {
                     }
                 }
             }
-            // 5: Select Build Tower `arg` (0..4), or toggle off if already selected
+            // 5: Build tower `arg` (0..4) directly onto `selected_tile`!
             5 => {
                 let idx = arg as usize;
                 if idx < 4 && self.unlocked_towers[idx] {
-                    let kind = TowerKind::ALL[idx];
-                    if self.selected_build == Some(kind) {
-                        self.selected_build = None;
-                    } else {
-                        self.selected_build = Some(kind);
-                        self.selected_tower = None;
+                    if let Some(pos) = self.selected_tile {
+                        self.try_build_tower(TowerKind::ALL[idx], pos);
                     }
                 }
             }
-            // 6: Start Next Wave
             6 => self.start_next_wave(),
-            // 7: Upgrade Selected Tower
             7 => {
                 let _ = self.upgrade_selected();
             }
-            // 8: Sell Selected Tower
             8 => {
                 let _ = self.sell_selected();
             }
-            // 9: Cycle Target Mode on Selected Tower
             9 => {
                 if let Some(id) = self.selected_tower {
                     if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
@@ -2120,19 +1888,17 @@ impl Game {
                     }
                 }
             }
-            // 10: Pick Draft Card `arg`
             10 => {
                 let i = arg as usize;
                 if self.phase == Phase::DraftCard && i < self.card_choices.len() {
                     let card = self.card_choices[i].clone();
-                    self.apply_card(card.id);
+                    self.apply_card(&card);
                     self.card_choices.clear();
                     self.sfx_queue.push(Sfx::Card);
                     self.generate_expand_choices();
                     self.phase = Phase::ExpandPath;
                 }
             }
-            // 11: Pick Expand Path `arg`
             11 => {
                 let i = arg as usize;
                 if self.phase == Phase::ExpandPath && i < self.expand_choices.len() {
@@ -2142,11 +1908,10 @@ impl Game {
                     self.sfx_queue.push(Sfx::Expand);
                     self.phase = Phase::Build;
                     if choice.split {
-                        self.say_quip("WHOA. FORKED LANE. MORE GOLD.");
+                        self.say_quip("Forked lane. +15% kill gold.");
                     }
                 }
             }
-            // 12: Pick Lv 3 Branch `arg` (0 = A, 1 = B)
             12 => {
                 if self.phase == Phase::ChooseBranch {
                     let br = if arg == 0 { TowerBranch::A } else { TowerBranch::B };
@@ -2164,11 +1929,8 @@ impl Game {
                     self.phase = self.prev_phase;
                 }
             }
-            // 13: Cycle Speed 1x / 2x / 3x
             13 => self.cycle_speed(),
-            // 14: Toggle Mute
             14 => self.muted = !self.muted,
-            // 15: Orbit Camera 45 deg (`arg == 0` -> left, `arg == 1` -> right, `arg == 2` -> reset)
             15 => match arg {
                 0 => self.camera.yaw -= std::f32::consts::FRAC_PI_4,
                 1 => self.camera.yaw += std::f32::consts::FRAC_PI_4,
@@ -2179,19 +1941,34 @@ impl Game {
                     self.camera.distance = if self.is_portrait() { 17.2 } else { 13.0 };
                 }
             },
-            // 99: Demo showcase helper for visual verification screenshots
+            // 16: Dismiss contextual popover
+            16 => {
+                self.selected_tile = None;
+                self.selected_tower = None;
+            }
+            // 99: Demo showcase (clean board + 1 Ballista + clicked high-ground tile contextual popover!)
             99 => {
                 self.start_new_run();
                 self.unlocked_towers = [true, true, true, false];
-                self.gold = 350;
+                self.gold = 260;
                 let _ = self.try_build_tower(TowerKind::Ballista, GridPos::new(2, -1));
-                let _ = self.try_build_tower(TowerKind::Prism, GridPos::new(2, 1));
+                self.selected_tower = None;
+                self.selected_tile = Some(GridPos::new(2, 1));
+            }
+            // 98: Demo on-map Expand Frontier state
+            98 => {
+                self.start_new_run();
+                self.wave = 2;
+                let _ = self.try_build_tower(TowerKind::Ballista, GridPos::new(2, -1));
+                self.selected_tower = None;
+                self.selected_tile = None;
+                self.generate_expand_choices();
+                self.phase = Phase::ExpandPath;
             }
             _ => {}
         }
     }
 
-    /// Serialize compact HUD & 3D-projected world-overlay state to JSON (zero external crates).
     pub fn hud_json(&self) -> String {
         let vw = self.view_w.max(1) as f32;
         let vh = self.view_h.max(1) as f32;
@@ -2209,17 +1986,9 @@ impl Game {
             Phase::Victory => "victory",
         };
 
-        let sel_build_idx: i32 = match self.selected_build {
-            Some(TowerKind::Ballista) => 0,
-            Some(TowerKind::Mortar) => 1,
-            Some(TowerKind::Prism) => 2,
-            Some(TowerKind::Shredder) => 3,
-            None => -1,
-        };
-
-        let mut s = String::with_capacity(2048);
+        let mut s = String::with_capacity(3072);
         s.push_str(&format!(
-            "{{\"phase\":\"{}\",\"wave\":{},\"maxWaves\":{},\"gold\":{},\"hp\":{},\"maxHp\":{},\"kills\":{},\"lanes\":{},\"speed\":{},\"muted\":{},\"lv\":{},\"xp\":{},\"xpNext\":{},\"biome\":\"{}\",\"nextWave\":\"{}\",\"shards\":{},\"runShards\":{},\"bestWave\":{},\"selBuild\":{}",
+            "{{\"phase\":\"{}\",\"wave\":{},\"maxWaves\":{},\"gold\":{},\"hp\":{},\"maxHp\":{},\"kills\":{},\"lanes\":{},\"speed\":{},\"muted\":{},\"lv\":{},\"xp\":{},\"xpNext\":{},\"biome\":\"{}\",\"nextWave\":\"{}\",\"shards\":{},\"runShards\":{},\"bestWave\":{},\"enemiesLeft\":{}",
             phase_str,
             self.wave,
             MAX_WAVES,
@@ -2238,46 +2007,45 @@ impl Game {
             self.meta.shards,
             self.run_shards,
             self.meta.best_wave,
-            sel_build_idx,
+            self.enemies.len() + self.spawn_queue.len(),
         ));
 
-        // 4 buildable tower slots
-        s.push_str(",\"towers\":[");
-        for (i, kind) in TowerKind::ALL.iter().enumerate() {
-            if i > 0 {
-                s.push(',');
-            }
-            s.push_str(&format!(
-                "{{\"name\":\"{}\",\"desc\":\"{}\",\"cost\":{},\"unlocked\":{}}}",
-                kind.name(),
-                kind.short_desc(),
-                self.tower_cost(*kind),
-                self.unlocked_towers[i]
-            ));
-        }
-        s.push(']');
-
-        // Selected tower inspector
-        s.push_str(",\"selTower\":");
-        if let Some(tid) = self.selected_tower {
-            if let Some(t) = self.towers.iter().find(|t| t.id == tid) {
-                let ucost = self.upgrade_cost(t);
-                let refund = (t.invested as f32 * 0.72) as i32;
-                let dmg = self.tower_damage_for(t);
-                let rng = self.tower_range_for(t);
-                let br_name = t.branch.label(t.kind);
-                s.push_str(&format!(
-                    "{{\"name\":\"{}\",\"lv\":{},\"branch\":\"{}\",\"kills\":{},\"dmg\":{:.0},\"rng\":{:.1},\"upCost\":{},\"sellGold\":{},\"mode\":\"{}\"}}",
-                    t.kind.name(),
-                    t.level,
-                    br_name,
-                    t.kills,
-                    dmg,
-                    rng,
-                    ucost,
-                    refund,
-                    t.target_mode.label()
-                ));
+        // Contextual Build Popover (ONLY when an empty buildable tile is clicked!)
+        s.push_str(",\"selTile\":");
+        if let Some(pos) = self.selected_tile {
+            if let Some(tile) = self.tiles.get(&pos) {
+                let wy = tile_top_y(tile.height) + 0.15;
+                if let Some((sx, sy, _)) = vp.project_point(Vec3::new(pos.x as f32, wy, pos.y as f32), vw, vh) {
+                    let bonus = (tile.height.max(0) as f32 * self.mods.elev_bonus * 100.0).round() as i32;
+                    s.push_str(&format!(
+                        "{{\"x\":{:.3},\"y\":{:.3},\"h\":{},\"bonus\":{},\"options\":[",
+                        sx / vw,
+                        sy / vh,
+                        tile.height,
+                        bonus
+                    ));
+                    let mut first = true;
+                    for (i, kind) in TowerKind::ALL.iter().enumerate() {
+                        if !self.unlocked_towers[i] {
+                            continue;
+                        }
+                        if !first {
+                            s.push(',');
+                        }
+                        first = false;
+                        s.push_str(&format!(
+                            "{{\"idx\":{},\"name\":\"{}\",\"role\":\"{}\",\"cost\":{},\"rng\":{:.1}}}",
+                            i,
+                            kind.name(),
+                            kind.role_tag(),
+                            self.tower_cost(*kind),
+                            self.tower_range(*kind, tile.height, 1)
+                        ));
+                    }
+                    s.push_str("]}");
+                } else {
+                    s.push_str("null");
+                }
             } else {
                 s.push_str("null");
             }
@@ -2285,31 +2053,36 @@ impl Game {
             s.push_str("null");
         }
 
-        // Hover tile 3D projected high-ground tooltip
-        s.push_str(",\"hoverTip\":");
-        if let (Some(kind), Some(pos)) = (self.selected_build, self.hover_tile) {
-            if let Some(tile) = self.tiles.get(&pos) {
-                let valid = (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
-                    && !self.towers.iter().any(|t| t.pos == pos);
-                if valid {
-                    let wy = tile_top_y(tile.height) + 0.35;
-                    if let Some((sx, sy, _)) = vp.project_point(Vec3::new(pos.x as f32, wy, pos.y as f32), vw, vh) {
-                        let bonus = (tile.height.max(0) as f32 * self.mods.elev_bonus * 100.0).round() as i32;
-                        let rng = self.tower_range(kind, tile.height, 1);
-                        s.push_str(&format!(
-                            "{{\"x\":{:.1},\"y\":{:.1},\"h\":{},\"bonus\":{},\"rng\":{:.1}}}",
-                            sx / vw,
-                            sy / vh,
-                            tile.height,
-                            bonus,
-                            rng
-                        ));
-                    } else {
-                        s.push_str("null");
-                    }
-                } else {
-                    s.push_str("null");
-                }
+        // Contextual Tower Inspector Popover (ONLY when an existing tower is clicked!)
+        s.push_str(",\"selTower\":");
+        if let Some(tid) = self.selected_tower {
+            if let Some(t) = self.towers.iter().find(|t| t.id == tid) {
+                let wy = tile_top_y(t.height) + 0.45;
+                let (sx, sy) = vp
+                    .project_point(Vec3::new(t.pos.x as f32, wy, t.pos.y as f32), vw, vh)
+                    .map(|p| (p.0 / vw, p.1 / vh))
+                    .unwrap_or((0.5, 0.5));
+                let ucost = self.upgrade_cost(t);
+                let refund = (t.invested as f32 * 0.72) as i32;
+                let dmg = self.tower_damage_for(t);
+                let (mhp, mar, msh) = self.tower_multipliers_for(t);
+                let rng = self.tower_range_for(t);
+                s.push_str(&format!(
+                    "{{\"x\":{:.3},\"y\":{:.3},\"name\":\"{}\",\"lv\":{},\"branch\":\"{}\",\"kills\":{},\"dmgHp\":{:.0},\"dmgArm\":{:.0},\"dmgShd\":{:.0},\"rng\":{:.1},\"upCost\":{},\"sellGold\":{},\"mode\":\"{}\"}}",
+                    sx,
+                    sy,
+                    t.kind.name(),
+                    t.level,
+                    t.branch.label(t.kind),
+                    t.kills,
+                    dmg * mhp,
+                    dmg * mar,
+                    dmg * msh,
+                    rng,
+                    ucost,
+                    refund,
+                    t.target_mode.label()
+                ));
             } else {
                 s.push_str("null");
             }
@@ -2335,30 +2108,43 @@ impl Game {
             s.push_str("null");
         }
 
-        // Draft cards
+        // Draft cards (with Tier badge)
         s.push_str(",\"cards\":[");
         for (i, c) in self.card_choices.iter().enumerate() {
             if i > 0 {
                 s.push(',');
             }
             s.push_str(&format!(
-                "{{\"title\":\"{}\",\"sub\":\"{}\",\"stat\":\"{}\",\"accent\":\"#{:06X}\"}}",
+                "{{\"title\":\"{}\",\"sub\":\"{}\",\"stat\":\"{}\",\"tier\":{},\"accent\":\"#{:06X}\"}}",
                 esc_json(c.title),
                 esc_json(c.subtitle),
                 esc_json(c.stat_line),
+                c.tier,
                 c.accent & 0x00FF_FFFF
             ));
         }
         s.push(']');
 
-        // Expand choices
+        // On-Map 3D Frontier Expansion Markers (projected straight onto the 3D board!)
         s.push_str(",\"expands\":[");
         for (i, ch) in self.expand_choices.iter().enumerate() {
             if i > 0 {
                 s.push(',');
             }
+            let wy = self
+                .tiles
+                .get(&ch.anchor_pos)
+                .map(|t| tile_top_y(t.height))
+                .unwrap_or(0.55)
+                + 0.45;
+            let (sx, sy) = vp
+                .project_point(Vec3::new(ch.anchor_pos.x as f32, wy, ch.anchor_pos.y as f32), vw, vh)
+                .map(|p| (p.0 / vw, p.1 / vh))
+                .unwrap_or((0.5, 0.5));
             s.push_str(&format!(
-                "{{\"label\":\"{}\",\"detail\":\"{}\",\"split\":{}}}",
+                "{{\"x\":{:.3},\"y\":{:.3},\"label\":\"{}\",\"detail\":\"{}\",\"split\":{}}}",
+                sx,
+                sy,
                 esc_json(&ch.label),
                 esc_json(&ch.detail),
                 ch.split
@@ -2385,7 +2171,34 @@ impl Game {
             s.push_str("[]");
         }
 
-        // Tech tree nodes
+        // Collapsible Deck / Build Stats Drawer
+        s.push_str(&format!(
+            ",\"stats\":{{\"dmg\":{:.0},\"hp\":{:.0},\"arm\":{:.0},\"shd\":{:.0},\"rate\":{:.0},\"crit\":{:.0},\"elev\":{:.0},\"gold\":{:.0},\"interest\":{:.0}}}",
+            self.mods.dmg_mult * 100.0,
+            self.mods.vs_hp_mult * 100.0,
+            self.mods.vs_armor_mult * 100.0,
+            self.mods.vs_shield_mult * 100.0,
+            self.mods.rate_mult * 100.0,
+            self.mods.crit_chance * 100.0,
+            self.mods.elev_bonus * 100.0,
+            self.mods.gold_mult * 100.0,
+            self.mods.interest_rate * 100.0,
+        ));
+        s.push_str(",\"deck\":[");
+        for (i, (_, title, stat, accent)) in self.drafted_cards.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"title\":\"{}\",\"stat\":\"{}\",\"accent\":\"#{:06X}\"}}",
+                esc_json(title),
+                esc_json(stat),
+                accent & 0x00FF_FFFF
+            ));
+        }
+        s.push(']');
+
+        // Meta Tech Tree nodes
         s.push_str(",\"metaNodes\":[");
         for (i, node) in MetaNode::ALL.iter().enumerate() {
             if i > 0 {
@@ -2402,23 +2215,37 @@ impl Game {
         }
         s.push(']');
 
-        // Damaged / Boss enemy 3D projected health bars
+        // 3-Layer Enemy Defense Bars (Health Red, Armor Amber, Shield Cyan)
         s.push_str(",\"hpBars\":[");
         let mut first_b = true;
         for e in &self.enemies {
-            if e.hp < e.max_hp || e.kind == EnemyKind::Dracula {
-                let head_h = if e.kind == EnemyKind::Dracula { 1.15 } else { 0.68 };
+            let damaged = e.hp < e.max_hp || e.armor_hp < e.max_armor || e.shield_hp < e.max_shield;
+            if damaged || e.kind == EnemyKind::Dracula || e.max_armor > 0.0 || e.max_shield > 0.0 {
+                let head_h = if e.kind == EnemyKind::Dracula { 1.18 } else { 0.68 };
                 let wy = 0.45 + e.z * 0.42 + head_h;
                 if let Some((sx, sy, _)) = vp.project_point(Vec3::new(e.x, wy, e.y), vw, vh) {
                     if !first_b {
                         s.push(',');
                     }
                     first_b = false;
+                    let hp_r = (e.hp / e.max_hp.max(1.0)).clamp(0.0, 1.0);
+                    let ar_r = if e.max_armor > 0.0 {
+                        (e.armor_hp / e.max_armor).clamp(0.0, 1.0)
+                    } else {
+                        -1.0
+                    };
+                    let sh_r = if e.max_shield > 0.0 {
+                        (e.shield_hp / e.max_shield).clamp(0.0, 1.0)
+                    } else {
+                        -1.0
+                    };
                     s.push_str(&format!(
-                        "[{:.3},{:.3},{:.3},{}]",
+                        "[{:.3},{:.3},{:.3},{:.3},{:.3},{}]",
                         sx / vw,
                         sy / vh,
-                        (e.hp / e.max_hp).clamp(0.0, 1.0),
+                        hp_r,
+                        ar_r,
+                        sh_r,
                         if e.kind == EnemyKind::Dracula { 1 } else { 0 }
                     ));
                 }
@@ -2426,7 +2253,7 @@ impl Game {
         }
         s.push(']');
 
-        // Floating combat numbers projected in 3D
+        // Floating combat numbers
         s.push_str(",\"floats\":[");
         let mut first_f = true;
         for f in &self.floats {
@@ -2447,9 +2274,7 @@ impl Game {
                 ));
             }
         }
-        s.push_str("],\"enemiesLeft\":");
-        s.push_str(&format!("{}", self.enemies.len() + self.spawn_queue.len()));
-        s.push('}');
+        s.push_str("]}");
         s
     }
 }

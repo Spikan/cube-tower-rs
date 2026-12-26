@@ -169,10 +169,11 @@ fn headless_soak_report() {
         // trigger expand choices
         g.phase = Phase::DraftCard;
         g.card_choices.push(Card {
-            id: CardId::GlobalDamage,
+            id: CardId::HealthBane,
             title: "T",
             subtitle: "T",
             stat_line: "T",
+            tier: 1,
             accent: 0xFFFFFFFF,
         });
         inp.key_1 = true;

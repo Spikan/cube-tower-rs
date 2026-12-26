@@ -48,48 +48,57 @@
       touch-action: none;
     }
 
-    /* 3D Projected World Overlays (HP bars, damage floats, hover tip, Cube quip) */
+    /* 3D Projected World Overlays (3-Layer HP/Armor/Shield bars, damage floats, Cube quip) */
     #world-ui {
       position: absolute;
       inset: 0;
       pointer-events: none;
       overflow: hidden;
     }
-    .hp-bar {
+    .hp-stack {
       position: absolute;
       transform: translate(-50%, -100%);
-      width: 42px;
-      height: 5px;
-      background: rgba(5, 8, 15, 0.85);
-      border: 1px solid rgba(255,255,255,0.18);
+      width: 44px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 1px;
+      background: rgba(5, 8, 15, 0.88);
+      border: 1px solid rgba(255,255,255,0.16);
       border-radius: 3px;
-      overflow: hidden;
     }
-    .hp-bar.boss { width: 78px; height: 7px; border-color: rgba(244, 63, 94, 0.55); }
-    .hp-fill { height: 100%; background: linear-gradient(90deg, #e11d48, #fb7185); }
+    .hp-stack.boss { width: 82px; border-color: rgba(244, 63, 94, 0.65); }
+    .bar-track { width: 100%; height: 3px; background: rgba(255,255,255,0.08); border-radius: 1px; overflow: hidden; }
+    .bar-track.hp-t { height: 4px; }
+    .hp-stack.boss .bar-track { height: 4px; }
+    .hp-stack.boss .bar-track.hp-t { height: 6px; }
+    .bar-shd { height: 100%; background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
+    .bar-arm { height: 100%; background: linear-gradient(90deg, #d97706, #fbbf24); }
+    .bar-hp  { height: 100%; background: linear-gradient(90deg, #e11d48, #fb7185); }
+
     .float-num {
       position: absolute;
       transform: translate(-50%, -50%);
       font-weight: 800;
-      font-size: 15px;
-      text-shadow: 0 2px 6px rgba(0,0,0,0.85);
+      font-size: 14px;
+      text-shadow: 0 2px 6px rgba(0,0,0,0.88);
       letter-spacing: 0.02em;
       white-space: nowrap;
     }
     .quip-bubble {
       position: absolute;
       transform: translate(-50%, -100%);
-      background: rgba(10, 15, 25, 0.86);
+      background: rgba(10, 15, 25, 0.88);
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
-      border: 1px solid rgba(94, 234, 212, 0.38);
+      border: 1px solid rgba(94, 234, 212, 0.40);
       color: #e2e8f0;
-      padding: 6px 13px;
+      padding: 6px 12px;
       border-radius: 8px;
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
-      letter-spacing: 0.03em;
-      box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+      letter-spacing: 0.02em;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.52);
       white-space: nowrap;
     }
     .quip-bubble::after {
@@ -99,34 +108,17 @@
       transform: translateX(-50%) rotate(45deg);
       width: 8px; height: 8px;
       background: rgba(10, 15, 25, 0.92);
-      border-right: 1px solid rgba(94, 234, 212, 0.38);
-      border-bottom: 1px solid rgba(94, 234, 212, 0.38);
-    }
-    .hover-tip {
-      position: absolute;
-      transform: translate(-50%, -135%);
-      background: rgba(9, 14, 23, 0.90);
-      border: 1px solid var(--border);
-      padding: 5px 11px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-      white-space: nowrap;
-      box-shadow: 0 8px 20px rgba(0,0,0,0.55);
-    }
-    .hover-tip.high {
-      border-color: rgba(234, 179, 8, 0.55);
-      color: #fef08a;
+      border-right: 1px solid rgba(94, 234, 212, 0.40);
+      border-bottom: 1px solid rgba(94, 234, 212, 0.40);
     }
 
     /* HUD Glass Panels */
     .panel {
       background: var(--glass);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       border: 1px solid var(--border);
-      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
     .btn {
       cursor: pointer;
@@ -136,7 +128,7 @@
     .btn:hover { background: var(--glass-hover); border-color: rgba(255,255,255,0.24); }
     .btn:active { transform: scale(0.97); }
 
-    /* Top Bar */
+    /* Minimal Top Bar (90% Open 3D World) */
     #top-hud {
       position: absolute;
       top: max(14px, env(safe-area-inset-top));
@@ -147,198 +139,377 @@
       align-items: flex-start;
       pointer-events: none;
       gap: 10px;
+      z-index: 8;
     }
-    .stats-cluster {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-    .stats-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .stat-chip {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 7px 13px;
-      border-radius: 8px;
-      font-size: 13.5px;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-    }
-    .stat-chip .lbl { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; }
-    .val-gold { color: var(--gold-soft); }
-    .val-hp { color: #4ade80; }
-    .val-wave { color: #f8fafc; }
-
-    .xp-strip {
+    .hud-pill {
       position: relative;
-      height: 24px;
-      min-width: 240px;
-      border-radius: 6px;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      padding: 0 10px;
-      font-size: 11.5px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #e2e8f0;
-    }
-    .xp-bar-fill {
-      position: absolute;
-      left: 0; top: 0; bottom: 0;
-      background: linear-gradient(90deg, rgba(139, 92, 246, 0.55), rgba(56, 189, 248, 0.55));
-      transition: width 0.25s ease;
-    }
-    .xp-strip span { position: relative; z-index: 1; }
-
-    .util-row {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-      justify-content: flex-end;
-    }
-    .util-btn {
-      padding: 7px 11px;
-      border-radius: 8px;
-      font-size: 12px;
-      font-weight: 700;
-      color: #e2e8f0;
-      letter-spacing: 0.04em;
-    }
-    .util-btn.active { border-color: var(--border-hi); color: var(--cyan); }
-
-    /* Bottom Tactical Dock */
-    #bottom-hud {
-      position: absolute;
-      bottom: max(14px, env(safe-area-inset-bottom));
-      left: 16px;
-      right: 16px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 10px;
-      pointer-events: none;
-    }
-    #inspector {
-      display: none;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      pointer-events: auto;
-    }
-    .insp-title {
-      font-size: 12.5px;
-      font-weight: 800;
-      letter-spacing: 0.05em;
-      padding-right: 8px;
-      border-right: 1px solid var(--border);
-    }
-    .insp-sub { font-size: 11px; color: var(--muted); font-weight: 600; }
-    .act-btn {
-      padding: 7px 13px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 700;
-      border: 1px solid var(--border);
-      background: rgba(255,255,255,0.05);
-      color: var(--text);
-    }
-    .act-btn.up { background: rgba(14, 165, 233, 0.22); border-color: rgba(56, 189, 248, 0.5); color: #bae6fd; }
-    .act-btn.up.disabled { opacity: 0.42; pointer-events: none; }
-    .act-btn.sell { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.42); color: #fecdd3; }
-
-    .dock-bar {
-      width: 100%;
-      max-width: 1040px;
-      display: flex;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 14px;
-    }
-    .tower-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(128px, 162px));
-      gap: 9px;
-      pointer-events: auto;
-    }
-    .tower-card {
-      position: relative;
-      padding: 9px 12px;
-      border-radius: 10px;
       display: flex;
       flex-direction: column;
       gap: 3px;
-    }
-    .tower-card.selected {
-      background: linear-gradient(180deg, rgba(14, 30, 52, 0.94), rgba(9, 19, 34, 0.96));
-      border-color: rgba(56, 189, 248, 0.85);
-      box-shadow: 0 8px 24px rgba(2, 132, 199, 0.28), inset 0 2px 0 rgba(94, 234, 212, 0.85);
-    }
-    .tower-card.locked {
-      opacity: 0.44;
-      cursor: default;
-    }
-    .tc-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .tc-name { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; }
-    .tc-key {
-      font-size: 10px;
-      font-weight: 700;
-      color: var(--muted);
-      border: 1px solid rgba(255,255,255,0.14);
-      padding: 1px 5px;
-      border-radius: 4px;
-    }
-    .tc-cost { font-size: 13.5px; font-weight: 800; color: var(--gold-soft); }
-    .tc-cost.cant { color: var(--crimson); }
-    .tc-desc { font-size: 10.5px; color: var(--muted); font-weight: 500; }
-
-    .wave-col {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 6px;
+      padding: 9px 15px 11px;
+      border-radius: 11px;
+      overflow: hidden;
       pointer-events: auto;
     }
-    .wave-preview {
-      font-size: 11.5px;
+    .hud-primary {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 13.5px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .hud-metric { display: flex; align-items: baseline; gap: 5px; }
+    .hud-metric .lbl {
+      font-size: 10px;
       font-weight: 700;
-      color: #cbd5e1;
-      padding: 4px 10px;
-      border-radius: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .hud-sep { width: 1px; height: 13px; background: rgba(255,255,255,0.12); }
+    .val-gold { color: var(--gold-soft); }
+    .val-hp { color: #4ade80; }
+    .val-hp.low { color: var(--crimson); }
+    .val-wave { color: #f8fafc; }
+    .hud-sub {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
       letter-spacing: 0.03em;
     }
-    #wave-btn {
-      min-width: 178px;
-      padding: 14px 22px;
+    .xp-hairline {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 3px;
+      background: rgba(255,255,255,0.06);
+    }
+    .xp-hairline-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #a855f7, #38bdf8);
+      transition: width 0.25s ease;
+    }
+
+    .util-row {
+      display: flex;
+      gap: 7px;
+      pointer-events: auto;
+    }
+    .util-btn {
+      height: 38px;
+      min-width: 42px;
+      padding: 0 13px;
       border-radius: 10px;
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.34), rgba(6, 95, 70, 0.65));
+      font-size: 13px;
+      font-weight: 800;
+      color: #e2e8f0;
+      letter-spacing: 0.04em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .util-btn.active { border-color: var(--border-hi); color: var(--cyan); }
+
+    /* Bottom-Right Single Start Wave CTA + Quiet Wave-0 Hint */
+    #bottom-hud {
+      position: absolute;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      gap: 12px;
+      z-index: 8;
+    }
+    #hint-pill {
+      padding: 8px 13px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+      letter-spacing: 0.02em;
+      display: none;
+    }
+    #wave-btn {
+      margin-left: auto;
+      pointer-events: auto;
+      min-width: 186px;
+      padding: 11px 20px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.36), rgba(6, 95, 70, 0.72));
       border: 1px solid rgba(110, 231, 183, 0.55);
       color: #ecfdf5;
-      font-size: 14px;
-      font-weight: 800;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
       box-shadow: 0 10px 28px rgba(6, 78, 59, 0.45);
     }
+    #wave-btn .wb-main { font-size: 13.5px; font-weight: 800; letter-spacing: 0.09em; text-transform: uppercase; }
+    #wave-btn .wb-sub { font-size: 11px; font-weight: 600; color: rgba(209, 250, 229, 0.86); }
     #wave-btn.in-wave {
-      background: rgba(88, 28, 135, 0.45);
+      min-width: 136px;
+      padding: 10px 16px;
+      background: rgba(88, 28, 135, 0.52);
       border-color: rgba(192, 132, 252, 0.45);
       color: #e9d5ff;
       cursor: default;
     }
+    #wave-btn.in-wave .wb-sub { display: none; }
 
-    /* Fullscreen Modals (Title, Draft, Expand, Branch, TechTree, End) */
+    /* Contextual 3D-Anchored Tile Build & Tower Inspector Popovers */
+    .ctx-pop {
+      position: absolute;
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      width: 248px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: rgba(9, 14, 24, 0.93);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255,255,255,0.08);
+      z-index: 14;
+      pointer-events: auto;
+    }
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(255,255,255,0.09);
+    }
+    .pop-title { font-size: 12px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #f8fafc; }
+    .pop-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: rgba(255,255,255,0.07);
+      color: #cbd5e1;
+    }
+    .pop-badge.high { background: rgba(234, 179, 8, 0.18); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.38); }
+    .pop-badge.mid  { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.30); }
+    .pop-close {
+      width: 22px; height: 22px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.05);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .pop-close:hover { color: #fff; background: rgba(255,255,255,0.12); }
+
+    .build-opt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      text-align: left;
+    }
+    .build-opt:hover { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.45); }
+    .build-opt.cant { opacity: 0.48; }
+    .bo-name { font-size: 12.5px; font-weight: 800; color: #f8fafc; display: flex; align-items: center; gap: 6px; }
+    .bo-key { font-size: 10px; font-weight: 700; color: var(--muted); border: 1px solid rgba(255,255,255,0.14); padding: 0 4px; border-radius: 3px; }
+    .bo-role { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+    .bo-cost { font-size: 13px; font-weight: 800; color: var(--gold-soft); white-space: nowrap; }
+    .build-opt.cant .bo-cost { color: var(--crimson); }
+
+    .dmg-pills {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+    .dmg-pill {
+      padding: 5px 4px;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.08);
+      text-align: center;
+    }
+    .dmg-pill .dp-l { font-size: 9.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.8; }
+    .dmg-pill .dp-v { font-size: 13px; font-weight: 800; margin-top: 1px; }
+    .dp-hp  { color: #fb7185; border-color: rgba(244, 63, 94, 0.25); }
+    .dp-arm { color: #fbbf24; border-color: rgba(245, 158, 11, 0.25); }
+    .dp-shd { color: #38bdf8; border-color: rgba(56, 189, 248, 0.25); }
+    .insp-meta { font-size: 11px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
+    .insp-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+    .act-btn {
+      padding: 7px 9px;
+      border-radius: 7px;
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      text-align: center;
+    }
+    .act-btn.full { grid-column: 1 / -1; }
+    .act-btn.up { background: rgba(14, 165, 233, 0.22); border-color: rgba(56, 189, 248, 0.50); color: #bae6fd; }
+    .act-btn.up.disabled { opacity: 0.42; pointer-events: none; }
+    .act-btn.sell { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.38); color: #fecdd3; }
+
+    /* On-Map 3D Frontier Expansion Layer (No Dark Modal!) */
+    #frontier-banner {
+      position: absolute;
+      top: max(14px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      padding: 9px 20px;
+      border-radius: 11px;
+      text-align: center;
+      z-index: 12;
+      pointer-events: none;
+    }
+    #frontier-banner .fb-t {
+      font-family: "Cinzel", serif;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.10em;
+      color: #f8fafc;
+    }
+    #frontier-banner .fb-s { font-size: 11.5px; color: #93c5fd; font-weight: 600; margin-top: 2px; }
+    #frontier-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 13;
+    }
+    .beacon-btn {
+      position: absolute;
+      transform: translate(-50%, -115%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: rgba(8, 14, 26, 0.90);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1.5px solid rgba(56, 189, 248, 0.85);
+      box-shadow: 0 10px 28px rgba(14, 165, 233, 0.32);
+      color: #f0f9ff;
+      white-space: nowrap;
+      pointer-events: auto;
+    }
+    .beacon-btn.fork {
+      border-color: rgba(192, 132, 252, 0.90);
+      box-shadow: 0 10px 28px rgba(168, 85, 247, 0.36);
+      color: #faf5ff;
+    }
+    .beacon-btn:hover { transform: translate(-50%, -120%) scale(1.03); }
+    .beacon-btn .bb-l { font-size: 12.5px; font-weight: 800; letter-spacing: 0.03em; }
+    .beacon-btn .bb-d { font-size: 10.5px; font-weight: 700; color: #7dd3fc; }
+    .beacon-btn.fork .bb-d { color: #d8b4fe; }
+
+    /* Collapsible Right-Side Tactical Drawer (Stats, Deck, Camera, Res, SFX) */
+    #drawer-backdrop {
+      position: absolute;
+      inset: 0;
+      display: none;
+      background: rgba(4, 7, 14, 0.42);
+      z-index: 18;
+    }
+    #drawer {
+      position: absolute;
+      top: 0; right: 0; bottom: 0;
+      width: min(332px, 88vw);
+      background: rgba(9, 13, 22, 0.96);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border-left: 1px solid rgba(255,255,255,0.12);
+      box-shadow: -16px 0 42px rgba(0,0,0,0.65);
+      padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      transform: translateX(104%);
+      transition: transform 0.22s ease;
+      z-index: 19;
+      overflow-y: auto;
+    }
+    #drawer.open { transform: translateX(0); }
+    .dr-head { display: flex; justify-content: space-between; align-items: center; }
+    .dr-title { font-family: "Cinzel", serif; font-size: 16px; font-weight: 800; letter-spacing: 0.1em; }
+    .dr-sec-lbl {
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 7px;
+    }
+    .mod-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .mod-cell {
+      padding: 7px 9px;
+      border-radius: 7px;
+      background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.07);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+    }
+    .mod-cell span:first-child { color: var(--muted); font-weight: 600; }
+    .mod-cell strong { font-weight: 800; }
+    .deck-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .deck-item {
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: rgba(255,255,255,0.04);
+      border-left: 3px solid var(--cyan);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .deck-item strong { color: #f8fafc; font-weight: 700; }
+    .deck-item span { color: var(--muted); font-size: 11px; font-weight: 600; text-align: right; }
+    .dr-ctrl-row { display: flex; gap: 6px; flex-wrap: wrap; }
+    .dr-ctrl-btn {
+      flex: 1 1 30%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid var(--border);
+      color: #e2e8f0;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .dr-ctrl-btn.active { border-color: var(--border-hi); color: var(--cyan); }
+
+    /* Fullscreen Modals (Title, Draft, Branch, TechTree, End) */
     .modal-backdrop {
       position: absolute;
       inset: 0;
@@ -346,9 +517,9 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at center, rgba(7, 11, 19, 0.42), rgba(5, 8, 15, 0.80));
+      background: radial-gradient(circle at center, rgba(7, 11, 19, 0.44), rgba(5, 8, 15, 0.82));
       padding: 20px;
-      z-index: 20;
+      z-index: 22;
     }
     .modal-backdrop.title-bg {
       background: linear-gradient(180deg, rgba(6, 10, 18, 0.52) 0%, rgba(6, 10, 18, 0.08) 48%, rgba(6, 10, 18, 0.72) 100%);
@@ -438,12 +609,13 @@
       height: 3px;
     }
     .choice-idx {
-      font-size: 11px;
-      font-weight: 700;
+      font-size: 10.5px;
+      font-weight: 800;
       color: var(--muted);
       letter-spacing: 0.12em;
       text-transform: uppercase;
     }
+    .choice-idx.tier2 { color: #fde047; }
     .choice-title { font-size: 17px; font-weight: 800; letter-spacing: 0.04em; }
     .choice-sub { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
     .choice-stat {
@@ -476,19 +648,14 @@
 
     /* Portrait Mobile Layout */
     @media (max-aspect-ratio: 1/1), (max-width: 760px) {
-      .dock-bar {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 9px;
-      }
-      .tower-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-      .wave-col {
-        align-items: stretch;
-      }
-      #wave-btn { width: 100%; padding: 14px; }
-      .wave-preview { text-align: center; }
+      #top-hud { left: 10px; right: 10px; }
+      .hud-pill { padding: 8px 11px 10px; }
+      .hud-primary { gap: 9px; font-size: 12.5px; }
+      #bottom-hud { left: 10px; right: 10px; flex-direction: column; align-items: stretch; }
+      #hint-pill { text-align: center; }
+      #wave-btn { width: 100%; }
+      .ctx-pop { width: min(264px, calc(100vw - 24px)); }
+      #frontier-banner { top: max(68px, calc(env(safe-area-inset-top) + 56px)); width: calc(100vw - 24px); padding: 8px 14px; }
       .tech-grid { grid-template-columns: repeat(2, 1fr); width: 100%; }
       .choice-card { max-width: 100%; flex: 1 1 100%; padding: 15px 18px; flex-direction: row; justify-content: space-between; text-align: left; }
       .choice-stat { width: auto; margin-top: 0; }
@@ -514,49 +681,99 @@
     <canvas id="gl"></canvas>
     <div id="world-ui"></div>
 
-    <!-- Top Tactical Bar -->
+    <!-- Minimal Top HUD -->
     <div id="top-hud" style="display:none;">
-      <div class="stats-cluster">
-        <div class="stats-row">
-          <div class="panel stat-chip"><span class="lbl">Wave</span><span id="st-wave" class="val-wave">0/20</span></div>
-          <div class="panel stat-chip"><span class="lbl">Gold</span><span id="st-gold" class="val-gold">130</span></div>
-          <div class="panel stat-chip"><span class="lbl">Keep</span><span id="st-hp" class="val-hp">100</span></div>
+      <div class="panel hud-pill">
+        <div class="hud-primary">
+          <div class="hud-metric"><span class="lbl">Wave</span><span id="st-wave" class="val-wave">0/20</span></div>
+          <div class="hud-sep"></div>
+          <div class="hud-metric"><span class="lbl">Gold</span><span id="st-gold" class="val-gold">135g</span></div>
+          <div class="hud-sep"></div>
+          <div class="hud-metric"><span class="lbl">Keep</span><span id="st-hp" class="val-hp">100</span></div>
         </div>
-        <div class="panel xp-strip">
-          <div id="st-xp-fill" class="xp-bar-fill" style="width:0%"></div>
-          <span id="st-biome">Lv 1 • Sunny Meadow</span>
-        </div>
+        <div id="st-biome" class="hud-sub">Lv 1 • Sunny Meadow • 1 Lane</div>
+        <div class="xp-hairline"><div id="st-xp-fill" class="xp-hairline-fill"></div></div>
       </div>
 
       <div class="util-row">
-        <button class="panel btn util-btn" id="btn-rot-l" title="Orbit Left [Q]">⟲</button>
-        <button class="panel btn util-btn" id="btn-rot-r" title="Orbit Right [E]">⟳</button>
-        <button class="panel btn util-btn" id="btn-res" title="Render Resolution">1080p</button>
-        <button class="panel btn util-btn" id="btn-speed">1×</button>
-        <button class="panel btn util-btn" id="btn-sfx">SFX</button>
+        <button class="panel btn util-btn" id="btn-speed" title="Game Speed [F]">1×</button>
+        <button class="panel btn util-btn" id="btn-drawer" title="Deck, Stats & Settings">☰</button>
       </div>
     </div>
 
-    <!-- Bottom Build & Wave Dock -->
-    <div id="bottom-hud" style="display:none;">
-      <div id="inspector" class="panel">
-        <div>
-          <div id="insp-name" class="insp-title">BALLISTA LV 1</div>
-          <div id="insp-stats" class="insp-sub">22 DMG • 3.3 RNG • 0 KILLS</div>
-        </div>
-        <button id="btn-up" class="btn act-btn up">Upgrade 51g</button>
-        <button id="btn-mode" class="btn act-btn">Aim: FIRST</button>
+    <!-- On-Map 3D Frontier Expansion Banner & Beacons -->
+    <div id="frontier-banner" class="panel">
+      <div class="fb-t">Chart the Frontier</div>
+      <div class="fb-s">Click a glowing beacon on the map to extend or fork a lane</div>
+    </div>
+    <div id="frontier-layer"></div>
+
+    <!-- Contextual Tile Build Popover (anchored next to clicked tile) -->
+    <div id="pop-build" class="ctx-pop">
+      <div class="pop-head">
+        <span id="pb-elev" class="pop-badge high">Plateau +2 • +40% DMG</span>
+        <button id="pb-close" class="pop-close" title="Close [Esc]">✕</button>
+      </div>
+      <div id="pb-opts" style="display:flex;flex-direction:column;gap:6px;"></div>
+    </div>
+
+    <!-- Contextual Tower Inspector Popover (anchored next to clicked tower) -->
+    <div id="pop-tower" class="ctx-pop">
+      <div class="pop-head">
+        <span id="pt-name" class="pop-title">Ballista Lv 1</span>
+        <button id="pt-close" class="pop-close" title="Close [Esc]">✕</button>
+      </div>
+      <div class="dmg-pills">
+        <div class="dmg-pill dp-hp"><div class="dp-l">Health</div><div id="pt-dhp" class="dp-v">24</div></div>
+        <div class="dmg-pill dp-arm"><div class="dp-l">Armor</div><div id="pt-darm" class="dp-v">24</div></div>
+        <div class="dmg-pill dp-shd"><div class="dp-l">Shield</div><div id="pt-dshd" class="dp-v">24</div></div>
+      </div>
+      <div class="insp-meta">
+        <span id="pt-rng">Range 3.5</span>
+        <span id="pt-kills">0 Kills</span>
+      </div>
+      <div class="insp-actions">
+        <button id="btn-up" class="btn act-btn up full">Upgrade 51g</button>
+        <button id="btn-mode" class="btn act-btn">Aim: First</button>
         <button id="btn-sell" class="btn act-btn sell">Sell +43g</button>
       </div>
+    </div>
 
-      <div class="dock-bar">
-        <div id="tower-grid" class="tower-grid"></div>
-        <div class="wave-col">
-          <div id="wave-preview" class="panel wave-preview">Wave 1 • 9 Bats</div>
-          <button id="wave-btn" class="btn">Next Wave</button>
+    <!-- Bottom-Right Start Wave CTA -->
+    <div id="bottom-hud" style="display:none;">
+      <div id="hint-pill" class="panel">Tap any grass or plateau tile to build</div>
+      <button id="wave-btn" class="btn">
+        <span id="wb-main" class="wb-main">Start Wave</span>
+        <span id="wb-sub" class="wb-sub">Wave 1 • 9 Bats</span>
+      </button>
+    </div>
+
+    <!-- Collapsible Slide-Out Tactical Drawer -->
+    <div id="drawer-backdrop"></div>
+    <aside id="drawer">
+      <div class="dr-head">
+        <div class="dr-title">Tactical Ledger</div>
+        <button id="btn-drawer-close" class="pop-close">✕</button>
+      </div>
+      <div>
+        <div class="dr-sec-lbl">Build Modifiers</div>
+        <div id="dr-mods" class="mod-grid"></div>
+      </div>
+      <div>
+        <div class="dr-sec-lbl">Active Card Deck (<span id="dr-deck-cnt">0</span>)</div>
+        <div id="dr-deck" class="deck-list"></div>
+      </div>
+      <div>
+        <div class="dr-sec-lbl">Camera & Display</div>
+        <div class="dr-ctrl-row">
+          <button id="btn-rot-l" class="btn dr-ctrl-btn">⟲ Orbit L</button>
+          <button id="btn-rot-r" class="btn dr-ctrl-btn">⟳ Orbit R</button>
+          <button id="btn-cam-rst" class="btn dr-ctrl-btn">Reset</button>
+          <button id="btn-res" class="btn dr-ctrl-btn">1080p</button>
+          <button id="btn-sfx" class="btn dr-ctrl-btn">SFX: On</button>
         </div>
       </div>
-    </div>
+    </aside>
 
     <!-- Title Screen -->
     <div id="modal-title" class="modal-backdrop title-bg">
@@ -570,7 +787,7 @@
       </div>
     </div>
 
-    <!-- Generic Card / Expand / Branch Modal -->
+    <!-- Generic Card / Branch Modal -->
     <div id="modal-choice" class="modal-backdrop">
       <div id="choice-heading" class="modal-heading">Choose an Upgrade</div>
       <div id="choice-sub" class="modal-sub">Select one tactical enhancement</div>
@@ -1474,8 +1691,32 @@
         syncSize();
       });
 
+      // Load permanent Meta upgrades from browser localStorage
+      const META_KEY = "cube_tower_meta_v2";
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder();
+      try {
+        const saved = localStorage.getItem(META_KEY);
+        if (saved && saved.length > 0 && exp.meta_import_buf_ptr) {
+          const bytes = encoder.encode(saved);
+          const n = Math.min(bytes.length, 1024);
+          new Uint8Array(exp.memory.buffer, exp.meta_import_buf_ptr(), n).set(bytes.subarray(0, n));
+          exp.meta_import_apply(n);
+        }
+      } catch (_) {}
+
       // Wire Direct UI Actions
       const act = (code, arg = 0) => { ensureAudio(); exp.ui_action(code, arg); };
+      const drawerEl = document.getElementById("drawer");
+      const drawerBg = document.getElementById("drawer-backdrop");
+      const setDrawer = (open) => {
+        drawerEl.classList.toggle("open", open);
+        drawerBg.style.display = open ? "block" : "none";
+      };
+      document.getElementById("btn-drawer").onclick = () => setDrawer(!drawerEl.classList.contains("open"));
+      document.getElementById("btn-drawer-close").onclick = () => setDrawer(false);
+      drawerBg.onclick = () => setDrawer(false);
+
       document.getElementById("btn-play").onclick = () => act(1);
       document.getElementById("btn-open-tech").onclick = () => act(2);
       document.getElementById("btn-close-tech").onclick = () => act(3);
@@ -1487,49 +1728,82 @@
       document.getElementById("btn-sfx").onclick = () => act(14);
       document.getElementById("btn-rot-l").onclick = () => act(15, 0);
       document.getElementById("btn-rot-r").onclick = () => act(15, 1);
+      document.getElementById("btn-cam-rst").onclick = () => act(15, 2);
+      document.getElementById("pb-close").onclick = () => act(16, 0);
+      document.getElementById("pt-close").onclick = () => act(16, 0);
       document.getElementById("btn-retry").onclick = () => act(1);
       document.getElementById("btn-end-tech").onclick = () => act(2);
 
-      // Allow URL ?autostart=1 or ?demo=1 for instant headless GPU screenshot testing
+      // URL demo hooks (?demo=1 contextual build popover, ?demo=2 on-map 3D frontier beacons)
       const params = new URLSearchParams(location.search);
       if (params.get("demo") === "1") {
         exp.ui_action(99, 0);
+      } else if (params.get("demo") === "2") {
+        exp.ui_action(98, 0);
       } else if (params.get("autostart") === "1") {
         exp.ui_action(1, 0);
       }
 
-      // Build persistent 4-tower dock DOM once
-      const towerGridEl = document.getElementById("tower-grid");
-      const towerEls = [];
-      for (let i = 0; i < 4; i++) {
-        const el = document.createElement("div");
-        el.className = "panel btn tower-card";
-        el.innerHTML = `
-          <div class="tc-top"><span class="tc-name"></span><span class="tc-key">${i + 1}</span></div>
-          <div class="tc-cost"></div>
-          <div class="tc-desc"></div>`;
-        el.onclick = () => act(5, i);
-        towerGridEl.appendChild(el);
-        towerEls.push(el);
-      }
+      const popBuildEl = document.getElementById("pop-build");
+      const popTowerEl = document.getElementById("pop-tower");
+      const frontierBanner = document.getElementById("frontier-banner");
+      const frontierLayer = document.getElementById("frontier-layer");
+      let beaconEls = [];
 
-      const decoder = new TextDecoder();
       let lastModalSig = "";
+      let lastBuildSig = "";
+      let lastExpandSig = "";
+      let lastDrawerSig = "";
+      let lastMetaSig = "";
+
+      function placePopover(el, nx, ny, estH) {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const w = el.offsetWidth || 248;
+        const h = el.offsetHeight || estH;
+        const px = nx * vw;
+        const py = ny * vh;
+        // Prefer placing to the right of the clicked 3D tile; flip left if near right edge
+        let left = px + 34;
+        if (left + w > vw - 14) left = px - w - 34;
+        left = Math.max(12, Math.min(vw - w - 12, left));
+        let top = py - h * 0.45;
+        top = Math.max(72, Math.min(vh - h - 84, top));
+        el.style.left = Math.round(left) + "px";
+        el.style.top = Math.round(top) + "px";
+      }
 
       function syncHud() {
         const ptr = exp.hud_ptr();
         const len = exp.hud_len();
         const h = JSON.parse(decoder.decode(new Uint8Array(exp.memory.buffer, ptr, len)));
 
+        // Persist permanent meta progress whenever shards / bestWave / ranks change
+        const mSig = h.shards + ":" + h.bestWave + ":" + h.metaNodes.map(n => n.rank).join(",");
+        if (mSig !== lastMetaSig) {
+          if (lastMetaSig !== "" && exp.meta_export_ptr) {
+            try {
+              const mp = exp.meta_export_ptr();
+              const ml = exp.meta_export_len();
+              const txt = decoder.decode(new Uint8Array(exp.memory.buffer, mp, ml));
+              localStorage.setItem(META_KEY, txt);
+            } catch (_) {}
+          }
+          lastMetaSig = mSig;
+        }
+
         const inGame = h.phase === "build" || h.phase === "wave";
+        const isExpand = h.phase === "expand";
         const showTop = h.phase !== "title" && h.phase !== "tech";
         document.getElementById("top-hud").style.display = showTop ? "flex" : "none";
         document.getElementById("bottom-hud").style.display = inGame ? "flex" : "none";
+        frontierBanner.style.display = isExpand ? "flex" : "none";
+        frontierLayer.style.display = isExpand ? "block" : "none";
         document.getElementById("modal-title").style.display = h.phase === "title" ? "flex" : "none";
         document.getElementById("modal-tech").style.display = h.phase === "tech" ? "flex" : "none";
         document.getElementById("modal-end").style.display = (h.phase === "gameover" || h.phase === "victory") ? "flex" : "none";
 
-        const isChoice = h.phase === "card" || h.phase === "expand" || h.phase === "branch";
+        const isChoice = h.phase === "card" || h.phase === "branch";
         document.getElementById("modal-choice").style.display = isChoice ? "flex" : "none";
 
         if (h.phase === "title") {
@@ -1539,66 +1813,164 @@
         if (showTop) {
           document.getElementById("st-wave").textContent = `${h.wave}/${h.maxWaves}`;
           document.getElementById("st-gold").textContent = `${h.gold}g`;
-          document.getElementById("st-hp").textContent = `${h.hp}/${h.maxHp}`;
+          const hpEl = document.getElementById("st-hp");
+          hpEl.textContent = `${h.hp}`;
+          hpEl.classList.toggle("low", h.hp <= Math.round(h.maxHp * 0.35));
           const pct = Math.min(100, Math.round((h.xp / Math.max(1, h.xpNext)) * 100));
           document.getElementById("st-xp-fill").style.width = pct + "%";
           document.getElementById("st-biome").textContent = `Lv ${h.lv}  •  ${h.biome}  •  ${h.lanes} ${h.lanes === 1 ? "Lane" : "Lanes"}`;
           const spEl = document.getElementById("btn-speed");
           spEl.textContent = h.speed + "×";
           spEl.classList.toggle("active", h.speed > 1);
-          document.getElementById("btn-sfx").textContent = h.muted ? "Muted" : "SFX";
+          document.getElementById("btn-sfx").textContent = h.muted ? "SFX: Off" : "SFX: On";
+        }
+
+        // Update Collapsible Drawer (Stats & Deck) only when changed
+        const dSig = JSON.stringify(h.stats) + ":" + h.deck.length;
+        if (dSig !== lastDrawerSig) {
+          lastDrawerSig = dSig;
+          const s = h.stats;
+          document.getElementById("dr-mods").innerHTML = `
+            <div class="mod-cell"><span>Base DMG</span><strong>${s.dmg}%</strong></div>
+            <div class="mod-cell"><span>Fire Rate</span><strong>${s.rate}%</strong></div>
+            <div class="mod-cell"><span>vs Health</span><strong style="color:#fb7185">${s.hp}%</strong></div>
+            <div class="mod-cell"><span>vs Armor</span><strong style="color:#fbbf24">${s.arm}%</strong></div>
+            <div class="mod-cell"><span>vs Shield</span><strong style="color:#38bdf8">${s.shd}%</strong></div>
+            <div class="mod-cell"><span>Crit Chance</span><strong style="color:#fde047">${s.crit}%</strong></div>
+            <div class="mod-cell"><span>Elevation</span><strong style="color:#4ade80">+${s.elev}%/h</strong></div>
+            <div class="mod-cell"><span>Kill Gold</span><strong style="color:#fde047">${s.gold}%</strong></div>
+            ${s.interest > 0 ? `<div class="mod-cell" style="grid-column:1/-1"><span>Wave Interest</span><strong style="color:#facc15">+${s.interest}%</strong></div>` : ""}`;
+          document.getElementById("dr-deck-cnt").textContent = h.deck.length;
+          const deckEl = document.getElementById("dr-deck");
+          if (h.deck.length === 0) {
+            deckEl.innerHTML = `<div style="font-size:12px;color:var(--muted);padding:6px 2px;">Draft tactical cards after each wave to build synergies.</div>`;
+          } else {
+            deckEl.innerHTML = h.deck.map(c => `
+              <div class="deck-item" style="border-left-color:${c.accent}">
+                <strong>${c.title}</strong><span>${c.stat}</span>
+              </div>`).join("");
+          }
+        }
+
+        // Contextual Build & Inspector Popovers (ONLY during Build/Wave)
+        if (inGame && h.selTile) {
+          popBuildEl.style.display = "flex";
+          const t = h.selTile;
+          const bSig = `${t.h}:${t.bonus}:${h.gold}:${JSON.stringify(t.options)}`;
+          if (bSig !== lastBuildSig) {
+            lastBuildSig = bSig;
+            const elevEl = document.getElementById("pb-elev");
+            if (t.h >= 2) {
+              elevEl.className = "pop-badge high";
+              elevEl.textContent = `Plateau +${t.h}  •  +${t.bonus}% DMG`;
+            } else if (t.h === 1) {
+              elevEl.className = "pop-badge mid";
+              elevEl.textContent = `Slope +1  •  +${t.bonus}% DMG`;
+            } else {
+              elevEl.className = "pop-badge";
+              elevEl.textContent = "Lowland  •  Base DMG";
+            }
+            const optsEl = document.getElementById("pb-opts");
+            optsEl.innerHTML = "";
+            t.options.forEach((opt) => {
+              const btn = document.createElement("button");
+              const cant = h.gold < opt.cost;
+              btn.className = "btn build-opt" + (cant ? " cant" : "");
+              btn.innerHTML = `
+                <div>
+                  <div class="bo-name">${opt.name}<span class="bo-key">${opt.idx + 1}</span></div>
+                  <div class="bo-role">${opt.role} • ${opt.rng} Rng</div>
+                </div>
+                <div class="bo-cost">${opt.cost}g</div>`;
+              btn.onclick = () => act(5, opt.idx);
+              optsEl.appendChild(btn);
+            });
+          }
+          placePopover(popBuildEl, t.x, t.y, 64 + t.options.length * 52);
+        } else {
+          popBuildEl.style.display = "none";
+        }
+
+        if (inGame && h.selTower) {
+          popTowerEl.style.display = "flex";
+          const st = h.selTower;
+          const brTag = st.branch ? ` • ${st.branch}` : "";
+          document.getElementById("pt-name").textContent = `${st.name} Lv ${st.lv}${brTag}`;
+          document.getElementById("pt-dhp").textContent = st.dmgHp;
+          document.getElementById("pt-darm").textContent = st.dmgArm;
+          document.getElementById("pt-dshd").textContent = st.dmgShd;
+          document.getElementById("pt-rng").textContent = `Range ${st.rng}`;
+          document.getElementById("pt-kills").textContent = `${st.kills} Kills`;
+          const upBtn = document.getElementById("btn-up");
+          if (st.lv >= 5) {
+            upBtn.textContent = "Max Level";
+            upBtn.classList.add("disabled");
+          } else {
+            upBtn.textContent = st.lv === 2 ? `Specialize ${st.upCost}g` : `Upgrade ${st.upCost}g`;
+            upBtn.classList.toggle("disabled", h.gold < st.upCost);
+          }
+          document.getElementById("btn-mode").textContent = `Aim: ${st.mode}`;
+          document.getElementById("btn-sell").textContent = `Sell +${st.sellGold}g`;
+          placePopover(popTowerEl, st.x, st.y, 198);
+        } else {
+          popTowerEl.style.display = "none";
         }
 
         if (inGame) {
-          for (let i = 0; i < 4; i++) {
-            const t = h.towers[i];
-            const el = towerEls[i];
-            el.classList.toggle("selected", h.selBuild === i);
-            el.classList.toggle("locked", !t.unlocked);
-            el.querySelector(".tc-name").textContent = t.name;
-            const costEl = el.querySelector(".tc-cost");
-            costEl.textContent = t.unlocked ? `${t.cost}g` : "Locked";
-            costEl.classList.toggle("cant", t.unlocked && h.gold < t.cost);
-            el.querySelector(".tc-desc").textContent = t.unlocked ? t.desc : "Unlock via Card";
-          }
-
-          const insp = document.getElementById("inspector");
-          if (h.selTower) {
-            insp.style.display = "flex";
-            const st = h.selTower;
-            const brTag = st.branch ? ` • ${st.branch}` : "";
-            document.getElementById("insp-name").textContent = `${st.name} LV ${st.lv}${brTag}`;
-            document.getElementById("insp-stats").textContent = `${st.dmg} DMG • ${st.rng} RNG • ${st.kills} KILLS`;
-            const upBtn = document.getElementById("btn-up");
-            if (st.lv >= 5) {
-              upBtn.textContent = "Max Level";
-              upBtn.classList.add("disabled");
-            } else {
-              upBtn.textContent = st.lv === 2 ? `Specialize ${st.upCost}g` : `Upgrade ${st.upCost}g`;
-              upBtn.classList.toggle("disabled", h.gold < st.upCost);
-            }
-            document.getElementById("btn-mode").textContent = `Aim: ${st.mode}`;
-            document.getElementById("btn-sell").textContent = `Sell +${st.sellGold}g`;
-          } else {
-            insp.style.display = "none";
-          }
-
-          const wPrev = document.getElementById("wave-preview");
+          const hint = document.getElementById("hint-pill");
+          hint.style.display = (h.phase === "build" && h.wave === 0 && !h.selTile && !h.selTower) ? "block" : "none";
           const wBtn = document.getElementById("wave-btn");
           if (h.phase === "build") {
-            wPrev.style.display = "block";
-            wPrev.textContent = h.nextWave;
-            wBtn.textContent = "Next Wave";
+            document.getElementById("wb-main").textContent = "Start Wave";
+            document.getElementById("wb-sub").textContent = h.nextWave;
             wBtn.classList.remove("in-wave");
           } else {
-            wPrev.style.display = "none";
-            wBtn.textContent = `${h.enemiesLeft} Hostiles`;
+            document.getElementById("wb-main").textContent = `${h.enemiesLeft} Hostiles`;
             wBtn.classList.add("in-wave");
           }
         }
 
+        // On-Map 3D Frontier Expansion Beacons (keep persistent DOM nodes per phase so clicks never drop!)
+        if (isExpand) {
+          const eSig = h.expands.map(e => `${e.label}:${e.detail}:${e.split}`).join("|");
+          if (eSig !== lastExpandSig) {
+            lastExpandSig = eSig;
+            frontierLayer.innerHTML = "";
+            beaconEls = [];
+            h.expands.forEach((ex, idx) => {
+              const btn = document.createElement("button");
+              btn.className = "btn beacon-btn" + (ex.split ? " fork" : "");
+              btn.innerHTML = `
+                <span class="bb-l">${ex.split ? "⑂ " : "+ "}${ex.label}</span>
+                <span class="bb-d">${ex.detail}</span>`;
+              btn.onclick = () => act(11, idx);
+              frontierLayer.appendChild(btn);
+              beaconEls.push(btn);
+            });
+          }
+          // Position beacons directly over their 3D anchors, gently separating if projected close
+          const vw = window.innerWidth, vh = window.innerHeight;
+          const placed = [];
+          h.expands.forEach((ex, idx) => {
+            const el = beaconEls[idx];
+            if (!el) return;
+            let px = Math.max(88, Math.min(vw - 88, ex.x * vw));
+            let py = Math.max(122, Math.min(vh - 40, ex.y * vh));
+            for (const prev of placed) {
+              if (Math.abs(px - prev.x) < 138 && Math.abs(py - prev.y) < 52) {
+                py = Math.max(118, prev.y - 58);
+              }
+            }
+            placed.push({ x: px, y: py });
+            el.style.left = Math.round(px) + "px";
+            el.style.top = Math.round(py) + "px";
+          });
+        } else {
+          lastExpandSig = "";
+        }
+
         // Rebuild choice / tech cards only when signature changes
-        const sig = h.phase + ":" + h.shards + ":" + JSON.stringify(h.cards) + JSON.stringify(h.expands) + JSON.stringify(h.branches) + JSON.stringify(h.metaNodes);
+        const sig = h.phase + ":" + h.shards + ":" + JSON.stringify(h.cards) + JSON.stringify(h.branches) + JSON.stringify(h.metaNodes);
         if (sig !== lastModalSig) {
           lastModalSig = sig;
           if (isChoice) {
@@ -1606,36 +1978,21 @@
             row.innerHTML = "";
             if (h.phase === "card") {
               document.getElementById("choice-heading").textContent = "Tactical Upgrade";
-              document.getElementById("choice-sub").textContent = `Wave ${h.wave} Cleared  •  Select one enhancement`;
+              document.getElementById("choice-sub").textContent = `Wave ${h.wave} Cleared  •  Select one card for your deck`;
               h.cards.forEach((c, idx) => {
                 const d = document.createElement("div");
                 d.className = "panel btn choice-card";
+                const tierCls = c.tier >= 2 ? "choice-idx tier2" : "choice-idx";
+                const tierTxt = c.tier >= 2 ? `Option ${idx + 1} • Tier II` : `Option ${idx + 1}`;
                 d.innerHTML = `
                   <div class="choice-bar" style="background:${c.accent}"></div>
                   <div>
-                    <div class="choice-idx">Option ${idx + 1}</div>
+                    <div class="${tierCls}">${tierTxt}</div>
                     <div class="choice-title">${c.title}</div>
                     <div class="choice-sub">${c.sub}</div>
                   </div>
                   <div class="choice-stat" style="color:${c.accent}">${c.stat}</div>`;
                 d.onclick = () => act(10, idx);
-                row.appendChild(d);
-              });
-            } else if (h.phase === "expand") {
-              document.getElementById("choice-heading").textContent = "Chart the Frontier";
-              document.getElementById("choice-sub").textContent = "Extend an existing road or fork a new portal for bonus gold";
-              h.expands.forEach((ex, idx) => {
-                const accent = ex.split ? "#c084fc" : "#38bdf8";
-                const d = document.createElement("div");
-                d.className = "panel btn choice-card";
-                d.innerHTML = `
-                  <div class="choice-bar" style="background:${accent}"></div>
-                  <div>
-                    <div class="choice-idx">${ex.split ? "Branching Rift" : "Frontier Road"}</div>
-                    <div class="choice-title">${ex.label}</div>
-                  </div>
-                  <div class="choice-stat" style="color:${accent}">${ex.detail}</div>`;
-                d.onclick = () => act(11, idx);
                 row.appendChild(d);
               });
             } else if (h.phase === "branch") {
@@ -1689,20 +2046,19 @@
           document.getElementById("end-sub").textContent = `Wave ${h.wave}  •  ${h.kills} Hostiles Slain  •  +${h.runShards} Shards Earned`;
         }
 
-        // 3D Projected World Overlays
+        // 3D Projected World Overlays (3-layer Shield/Armor/Health bars, combat floats, Cube quips)
         const wui = document.getElementById("world-ui");
         let html = "";
         if (h.quip) {
           html += `<div class="quip-bubble" style="left:${(h.quip.x * 100).toFixed(2)}%;top:${(h.quip.y * 100).toFixed(2)}%">${h.quip.text}</div>`;
         }
-        if (h.hoverTip) {
-          const t = h.hoverTip;
-          const cls = t.h >= 2 ? "hover-tip high" : "hover-tip";
-          const txt = t.h > 0 ? `Elevation +${t.h}  •  +${t.bonus}% DMG  •  ${t.rng} Rng` : `Lowland  •  Base DMG  •  ${t.rng} Rng`;
-          html += `<div class="${cls}" style="left:${(t.x * 100).toFixed(2)}%;top:${(t.y * 100).toFixed(2)}%">${txt}</div>`;
-        }
         for (const b of h.hpBars) {
-          html += `<div class="hp-bar${b[3] ? " boss" : ""}" style="left:${(b[0] * 100).toFixed(2)}%;top:${(b[1] * 100).toFixed(2)}%"><div class="hp-fill" style="width:${Math.round(b[2] * 100)}%"></div></div>`;
+          const [bx, by, hpR, armR, shdR, isBoss] = b;
+          let bars = "";
+          if (shdR >= 0) bars += `<div class="bar-track"><div class="bar-shd" style="width:${Math.round(shdR * 100)}%"></div></div>`;
+          if (armR >= 0) bars += `<div class="bar-track"><div class="bar-arm" style="width:${Math.round(armR * 100)}%"></div></div>`;
+          bars += `<div class="bar-track hp-t"><div class="bar-hp" style="width:${Math.round(hpR * 100)}%"></div></div>`;
+          html += `<div class="hp-stack${isBoss ? " boss" : ""}" style="left:${(bx * 100).toFixed(2)}%;top:${(by * 100).toFixed(2)}%">${bars}</div>`;
         }
         for (const f of h.floats) {
           html += `<div class="float-num" style="left:${(f[0] * 100).toFixed(2)}%;top:${(f[1] * 100).toFixed(2)}%;color:${f[3]};opacity:${f[4]}">${f[2]}</div>`;

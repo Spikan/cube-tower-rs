@@ -58,28 +58,38 @@ impl TowerKind {
 
     pub fn name(self) -> &'static str {
         match self {
-            TowerKind::Ballista => "BALLISTA",
-            TowerKind::Mortar => "MORTAR",
-            TowerKind::Prism => "PRISM",
-            TowerKind::Shredder => "SHREDDER",
+            TowerKind::Ballista => "Ballista",
+            TowerKind::Mortar => "Mortar",
+            TowerKind::Prism => "Prism",
+            TowerKind::Shredder => "Shredder",
         }
     }
 
-    pub fn short_desc(self) -> &'static str {
+    pub fn role_tag(self) -> &'static str {
         match self {
-            TowerKind::Ballista => "FAST ICE BOLT",
-            TowerKind::Mortar => "FROST SPLASH",
-            TowerKind::Prism => "SLOW BEAM",
-            TowerKind::Shredder => "ARMOR PIERCE",
+            TowerKind::Ballista => "Balanced • Fast",
+            TowerKind::Mortar => "Health • Splash",
+            TowerKind::Prism => "Shield • Slow",
+            TowerKind::Shredder => "Armor • Pierce",
+        }
+    }
+
+    /// (vs_health, vs_armor, vs_shield) base multipliers
+    pub fn dmg_profile(self) -> (f32, f32, f32) {
+        match self {
+            TowerKind::Ballista => (1.0, 1.0, 1.0),
+            TowerKind::Mortar => (1.55, 0.80, 0.60),
+            TowerKind::Prism => (0.75, 0.65, 2.25),
+            TowerKind::Shredder => (0.85, 2.35, 0.70),
         }
     }
 
     pub fn base_cost(self) -> i32 {
         match self {
             TowerKind::Ballista => 60,
-            TowerKind::Mortar => 110,
-            TowerKind::Prism => 130,
-            TowerKind::Shredder => 160,
+            TowerKind::Mortar => 105,
+            TowerKind::Prism => 125,
+            TowerKind::Shredder => 145,
         }
     }
 
@@ -87,8 +97,8 @@ impl TowerKind {
         match self {
             TowerKind::Ballista => 22.0,
             TowerKind::Mortar => 34.0,
-            TowerKind::Prism => 16.0,
-            TowerKind::Shredder => 46.0,
+            TowerKind::Prism => 18.0,
+            TowerKind::Shredder => 44.0,
         }
     }
 
@@ -96,17 +106,17 @@ impl TowerKind {
         match self {
             TowerKind::Ballista => 3.3,
             TowerKind::Mortar => 4.2,
-            TowerKind::Prism => 2.9,
-            TowerKind::Shredder => 2.5,
+            TowerKind::Prism => 3.0,
+            TowerKind::Shredder => 2.6,
         }
     }
 
     pub fn base_cooldown(self) -> f32 {
         match self {
             TowerKind::Ballista => 0.62,
-            TowerKind::Mortar => 1.65,
+            TowerKind::Mortar => 1.60,
             TowerKind::Prism => 0.34,
-            TowerKind::Shredder => 1.05,
+            TowerKind::Shredder => 0.98,
         }
     }
 
@@ -124,6 +134,8 @@ impl TowerKind {
 pub enum TargetMode {
     First,
     Strong,
+    MostArmor,
+    MostShield,
     Close,
 }
 
@@ -131,16 +143,20 @@ impl TargetMode {
     pub fn next(self) -> Self {
         match self {
             TargetMode::First => TargetMode::Strong,
-            TargetMode::Strong => TargetMode::Close,
+            TargetMode::Strong => TargetMode::MostArmor,
+            TargetMode::MostArmor => TargetMode::MostShield,
+            TargetMode::MostShield => TargetMode::Close,
             TargetMode::Close => TargetMode::First,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            TargetMode::First => "FIRST",
-            TargetMode::Strong => "STRONG",
-            TargetMode::Close => "CLOSE",
+            TargetMode::First => "First",
+            TargetMode::Strong => "Strong",
+            TargetMode::MostArmor => "Armor",
+            TargetMode::MostShield => "Shield",
+            TargetMode::Close => "Close",
         }
     }
 }
@@ -156,13 +172,13 @@ impl TowerBranch {
     pub fn label(self, kind: TowerKind) -> &'static str {
         match (kind, self) {
             (TowerKind::Ballista, TowerBranch::A) => "Twin Bolt",
-            (TowerKind::Ballista, TowerBranch::B) => "Frost Sniper",
-            (TowerKind::Mortar, TowerBranch::A) => "Cryo Blast",
-            (TowerKind::Mortar, TowerBranch::B) => "Cluster Bomb",
-            (TowerKind::Prism, TowerBranch::A) => "Chain Beam",
-            (TowerKind::Prism, TowerBranch::B) => "Deep Freeze",
+            (TowerKind::Ballista, TowerBranch::B) => "Longbow",
+            (TowerKind::Mortar, TowerBranch::A) => "Cryo Shell",
+            (TowerKind::Mortar, TowerBranch::B) => "Siege Blast",
+            (TowerKind::Prism, TowerBranch::A) => "Arc Beam",
+            (TowerKind::Prism, TowerBranch::B) => "Nullifier",
             (TowerKind::Shredder, TowerBranch::A) => "Saw Storm",
-            (TowerKind::Shredder, TowerBranch::B) => "Armor Break",
+            (TowerKind::Shredder, TowerBranch::B) => "Sunderer",
             _ => "",
         }
     }
@@ -171,12 +187,12 @@ impl TowerBranch {
         match (kind, self) {
             (TowerKind::Ballista, TowerBranch::A) => "+60% fire rate",
             (TowerKind::Ballista, TowerBranch::B) => "+55% dmg, +1.2 range",
-            (TowerKind::Mortar, TowerBranch::A) => "Heavy slow & +0.7 splash",
-            (TowerKind::Mortar, TowerBranch::B) => "+65% blast damage",
-            (TowerKind::Prism, TowerBranch::A) => "+55% beam dmg",
-            (TowerKind::Prism, TowerBranch::B) => "60% freeze slow",
+            (TowerKind::Mortar, TowerBranch::A) => "+0.7 splash & heavy slow",
+            (TowerKind::Mortar, TowerBranch::B) => "+70% health damage",
+            (TowerKind::Prism, TowerBranch::A) => "+60% beam damage",
+            (TowerKind::Prism, TowerBranch::B) => "+80% vs Shield, 55% slow",
             (TowerKind::Shredder, TowerBranch::A) => "+45% spin rate",
-            (TowerKind::Shredder, TowerBranch::B) => "Double armor pierce",
+            (TowerKind::Shredder, TowerBranch::B) => "+90% vs Armor",
             _ => "",
         }
     }
@@ -242,17 +258,20 @@ pub struct Enemy {
     pub id: u32,
     pub kind: EnemyKind,
     pub lane: usize,
-    /// Progress in tile indices from portal (0.0) toward keep (path.len()-1).
     pub progress: f32,
+    /// True 3-layer Rogue Tower defenses: Shield -> Armor -> Health!
     pub hp: f32,
     pub max_hp: f32,
-    pub armor: f32,
+    pub armor_hp: f32,
+    pub max_armor: f32,
+    pub shield_hp: f32,
+    pub max_shield: f32,
+    pub shield_regen_delay: f32,
     pub speed: f32,
     pub reward: i32,
     pub keep_dmg: i32,
     pub slow_timer: f32,
     pub slow_factor: f32,
-    pub burn_timer: f32,
     pub hit_flash: f32,
     pub bob_phase: f32,
     pub x: f32,
@@ -265,7 +284,6 @@ pub enum ProjKind {
     IceBolt,
     MortarShell,
     ShredDisc,
-    CubeShard,
 }
 
 #[derive(Clone, Debug)]
@@ -284,9 +302,11 @@ pub struct Projectile {
     pub t: f32,
     pub duration: f32,
     pub damage: f32,
+    pub mult_hp: f32,
+    pub mult_armor: f32,
+    pub mult_shield: f32,
     pub splash: f32,
     pub slow: f32,
-    pub armor_pierce: f32,
     pub is_crit: bool,
     pub tower_id: u32,
 }
@@ -344,20 +364,27 @@ impl Lane {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardId {
+    // Tower Unlocks
     UnlockMortar,
     UnlockPrism,
     UnlockShredder,
-    GlobalDamage,
-    GlobalFireRate,
-    GlobalRange,
-    Frostbite,
+    // Tier 1 Core Cards
+    HealthBane,
+    ArmorBreaker,
+    ShieldDisruptor,
+    RapidReload,
     HighGroundMastery,
-    CritChance,
-    BountyHunter,
-    CubeOverdrive,
-    KeepRepair,
-    BallistaVolley,
-    MortarBlast,
+    Sightlines,
+    CritPrecision,
+    GoldBounty,
+    KeepFortify,
+    // Tier 2 Prerequisite Synergy Cards (unlocked by drafting Tier 1 or Tower Unlocks!)
+    ExecutionerBolts,  // requires HealthBane
+    ShatterArmor,      // requires ArmorBreaker or UnlockShredder
+    OverloadShields,   // requires ShieldDisruptor or UnlockPrism
+    CryoSplash,        // requires UnlockMortar
+    WarChestInterest,  // requires GoldBounty
+    Frostbite,         // requires UnlockPrism or UnlockMortar
     CrystalTax,
 }
 
@@ -367,6 +394,7 @@ pub struct Card {
     pub title: &'static str,
     pub subtitle: &'static str,
     pub stat_line: &'static str,
+    pub tier: u8,
     pub accent: u32,
 }
 
@@ -378,6 +406,8 @@ pub struct ExpandChoice {
     pub detail: String,
     pub preview_dir: (i32, i32),
     pub portal_pos: GridPos,
+    /// Exact 3D world tile where the clickable Frontier Marker floats!
+    pub anchor_pos: GridPos,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -396,15 +426,17 @@ pub enum Phase {
 #[derive(Clone, Debug)]
 pub struct Modifiers {
     pub dmg_mult: f32,
+    pub vs_hp_mult: f32,
+    pub vs_armor_mult: f32,
+    pub vs_shield_mult: f32,
     pub rate_mult: f32,
     pub range_bonus: f32,
     pub elev_bonus: f32,
     pub crit_chance: f32,
     pub slow_bonus: f32,
     pub gold_mult: f32,
+    pub interest_rate: f32,
     pub splash_bonus: f32,
-    pub ballista_dmg: f32,
-    pub cube_rate: f32,
     pub crystal_bonus: i32,
 }
 
@@ -412,15 +444,17 @@ impl Default for Modifiers {
     fn default() -> Self {
         Self {
             dmg_mult: 1.0,
+            vs_hp_mult: 1.0,
+            vs_armor_mult: 1.0,
+            vs_shield_mult: 1.0,
             rate_mult: 1.0,
             range_bonus: 0.0,
-            elev_bonus: 0.22,
+            elev_bonus: 0.275,
             crit_chance: 0.08,
             slow_bonus: 0.0,
             gold_mult: 1.0,
+            interest_rate: 0.0,
             splash_bonus: 0.0,
-            ballista_dmg: 1.0,
-            cube_rate: 1.0,
             crystal_bonus: 0,
         }
     }

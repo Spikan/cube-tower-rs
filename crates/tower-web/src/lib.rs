@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use tower_core::{
-    build_all_meshes, Game, InputState, MeshData, MeshId, Scene3D, Sfx, INSTANCE_FLOATS,
+    build_all_meshes, Game, InputState, MeshData, MeshId, MetaSave, Scene3D, Sfx, INSTANCE_FLOATS,
     LIGHT_FLOATS,
 };
 
@@ -9,6 +9,8 @@ struct WebState {
     scene: Scene3D,
     meshes: Vec<MeshData>,
     hud_bytes: Vec<u8>,
+    meta_export_buf: Vec<u8>,
+    meta_import_buf: [u8; 1024],
     sfx_pending: VecDeque<i32>,
 }
 
@@ -20,11 +22,14 @@ fn state_mut() -> &'static mut WebState {
         if (*ptr).is_none() {
             let mut game = Game::new(0xC0BE_70AE_2026);
             game.use_external_ui = true;
+            let meta_export_buf = game.meta.to_save_string().into_bytes();
             *ptr = Some(WebState {
                 game,
                 scene: Scene3D::new(),
                 meshes: build_all_meshes(),
                 hud_bytes: Vec::with_capacity(4096),
+                meta_export_buf,
+                meta_import_buf: [0u8; 1024],
                 sfx_pending: VecDeque::with_capacity(32),
             });
         }
@@ -207,4 +212,31 @@ pub extern "C" fn hud_len() -> usize {
 #[no_mangle]
 pub extern "C" fn poll_sfx() -> i32 {
     state_mut().sfx_pending.pop_front().unwrap_or(0)
+}
+
+#[no_mangle]
+pub extern "C" fn meta_export_ptr() -> *const u8 {
+    let st = state_mut();
+    st.meta_export_buf = st.game.meta.to_save_string().into_bytes();
+    st.meta_export_buf.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn meta_export_len() -> usize {
+    state_mut().meta_export_buf.len()
+}
+
+#[no_mangle]
+pub extern "C" fn meta_import_buf_ptr() -> *mut u8 {
+    state_mut().meta_import_buf.as_mut_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn meta_import_apply(len: usize) {
+    let st = state_mut();
+    let n = len.min(st.meta_import_buf.len());
+    if let Ok(s) = std::str::from_utf8(&st.meta_import_buf[..n]) {
+        st.game.meta = MetaSave::parse_str(s);
+        st.hud_bytes = st.game.hud_json().into_bytes();
+    }
 }
