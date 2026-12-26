@@ -1,16 +1,15 @@
 use crate::font::TextRenderer;
 use crate::meta::MetaNode;
 use crate::sim::*;
+use crate::sprites::{Sprite, SpriteAtlas};
 use crate::types::*;
-
-/// Embedded clean sprite of The Cube (90x88 RGBA, no mouth, no sticker fringe).
-const CUBE_SPRITE_BYTES: &[u8] = include_bytes!("../assets/cube.rgba");
 
 pub struct Canvas {
     pub w: usize,
     pub h: usize,
     pub buf: Vec<u32>,
     pub text: TextRenderer,
+    pub atlas: SpriteAtlas,
 }
 
 impl Canvas {
@@ -20,6 +19,7 @@ impl Canvas {
             h,
             buf: vec![0; w * h],
             text: TextRenderer::new(),
+            atlas: SpriteAtlas::load(),
         }
     }
 
@@ -273,54 +273,12 @@ impl Canvas {
         }
     }
 
-    pub fn draw_rgba_sprite(&mut self, data: &[u8], cx: f32, bottom_y: f32, target_w: f32, target_h: f32, tint: Option<(u32, f32)>) {
-        if data.len() < 8 {
-            return;
-        }
-        let sw = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
-        let sh = u32::from_le_bytes([data[4], data[5], data[6], data[7]]) as usize;
-        let pixels = &data[8..];
-        if pixels.len() < sw * sh * 4 || sw == 0 || sh == 0 {
-            return;
-        }
-        let x0 = (cx - target_w * 0.5).floor() as i32;
-        let y0 = (bottom_y - target_h).floor() as i32;
-        let x1 = (cx + target_w * 0.5).ceil() as i32;
-        let y1 = bottom_y.ceil() as i32;
-        for py in y0.max(0)..y1.min(self.h as i32) {
-            let v = ((py as f32 + 0.5 - (bottom_y - target_h)) / target_h).clamp(0.0, 1.0);
-            let sy = v * (sh - 1) as f32;
-            let sy0 = sy.floor() as usize;
-            let sy1 = (sy0 + 1).min(sh - 1);
-            let fy = sy - sy0 as f32;
-            for px in x0.max(0)..x1.min(self.w as i32) {
-                let u = ((px as f32 + 0.5 - (cx - target_w * 0.5)) / target_w).clamp(0.0, 1.0);
-                let sx = u * (sw - 1) as f32;
-                let sx0 = sx.floor() as usize;
-                let sx1 = (sx0 + 1).min(sw - 1);
-                let fx = sx - sx0 as f32;
-                let sample = |ix: usize, iy: usize| -> [f32; 4] {
-                    let o = (iy * sw + ix) * 4;
-                    [pixels[o] as f32, pixels[o + 1] as f32, pixels[o + 2] as f32, pixels[o + 3] as f32 / 255.0]
-                };
-                let p00 = sample(sx0, sy0);
-                let p10 = sample(sx1, sy0);
-                let p01 = sample(sx0, sy1);
-                let p11 = sample(sx1, sy1);
-                let lerp4 = |a: [f32; 4], b: [f32; 4], t: f32| -> [f32; 4] {
-                    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t]
-                };
-                let c = lerp4(lerp4(p00, p10, fx), lerp4(p01, p11, fx), fy);
-                if c[3] < 0.04 {
-                    continue;
-                }
-                let mut col = 0xFF00_0000 | ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | (c[2] as u32);
-                if let Some((tc, ta)) = tint {
-                    col = lerp_color(col, tc, ta);
-                }
-                self.blend_px(px, py, col, c[3]);
-            }
-        }
+    pub fn draw_sprite_rect(&mut self, sp: &Sprite, x0_f: f32, y0_f: f32, target_w: f32, target_h: f32, tint: Option<(u32, f32)>) {
+        blit_sprite(&mut self.buf, self.w, self.h, sp, x0_f, y0_f, target_w, target_h, tint);
+    }
+
+    pub fn draw_rgba_sprite(&mut self, sp: &Sprite, cx: f32, bottom_y: f32, target_w: f32, target_h: f32, tint: Option<(u32, f32)>) {
+        blit_sprite(&mut self.buf, self.w, self.h, sp, cx - target_w * 0.5, bottom_y - target_h, target_w, target_h, tint);
     }
 
     pub fn draw_text(&mut self, s: &str, x: f32, baseline_y: f32, px: f32, is_bold: bool, col: u32, shadow: bool) {
@@ -381,6 +339,64 @@ impl Canvas {
 #[inline]
 fn rgb(c: u32) -> (u8, u8, u8) {
     (((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
+}
+
+fn blit_sprite(
+    buf: &mut [u32],
+    bw: usize,
+    bh: usize,
+    sp: &Sprite,
+    x0_f: f32,
+    y0_f: f32,
+    target_w: f32,
+    target_h: f32,
+    tint: Option<(u32, f32)>,
+) {
+    let sw = sp.w;
+    let sh = sp.h;
+    if sw == 0 || sh == 0 || target_w < 1.0 || target_h < 1.0 {
+        return;
+    }
+    let pixels = &sp.rgba;
+    let x0 = x0_f.floor().max(0.0) as i32;
+    let y0 = y0_f.floor().max(0.0) as i32;
+    let x1 = (x0_f + target_w).ceil().min(bw as f32) as i32;
+    let y1 = (y0_f + target_h).ceil().min(bh as f32) as i32;
+    let inv_w = 1.0 / target_w;
+    let inv_h = 1.0 / target_h;
+    for py in y0..y1 {
+        let v = ((py as f32 + 0.5 - y0_f) * inv_h).clamp(0.0, 1.0);
+        let sy = (v * (sh - 1) as f32) as usize;
+        let row_out = py as usize * bw;
+        let row_in = sy * sw;
+        for px in x0..x1 {
+            let u = ((px as f32 + 0.5 - x0_f) * inv_w).clamp(0.0, 1.0);
+            let sx = (u * (sw - 1) as f32) as usize;
+            let o = (row_in + sx) * 4;
+            let a = pixels[o + 3] as u32;
+            if a < 10 {
+                continue;
+            }
+            let mut col = 0xFF00_0000
+                | ((pixels[o] as u32) << 16)
+                | ((pixels[o + 1] as u32) << 8)
+                | (pixels[o + 2] as u32);
+            if let Some((tc, ta)) = tint {
+                col = lerp_color(col, tc, ta);
+            }
+            let idx = row_out + px as usize;
+            if a >= 250 {
+                buf[idx] = col;
+            } else {
+                let dst = buf[idx];
+                let ia = 256 - a;
+                let r = (((col >> 16) & 0xFF) * a + ((dst >> 16) & 0xFF) * ia) >> 8;
+                let g = (((col >> 8) & 0xFF) * a + ((dst >> 8) & 0xFF) * ia) >> 8;
+                let b = ((col & 0xFF) * a + (dst & 0xFF) * ia) >> 8;
+                buf[idx] = 0xFF00_0000 | (r << 16) | (g << 8) | b;
+            }
+        }
+    }
 }
 
 #[inline]
@@ -478,8 +494,9 @@ pub fn render_game(game: &Game, canvas: &mut Canvas) {
     }
 
     if let Some((rp, rh, range, col)) = preview_ring {
+        let u = game.ui_scale();
         let (cx, cy) = game.world_to_screen(rp.x as f32, rp.y as f32, rh as f32);
-        canvas.stroke_ellipse(cx + sx, cy + sy, range * TILE_W * 0.707 * game.zoom, range * TILE_H * 0.707 * game.zoom, col, 0.50, 3);
+        canvas.stroke_ellipse(cx + sx, cy + sy, range * TILE_W * 0.707 * game.zoom * u, range * TILE_H * 0.707 * game.zoom * u, col, 0.50, 3);
     }
 
     enum DrawItem<'a> {
@@ -628,9 +645,10 @@ pub fn render_game(game: &Game, canvas: &mut Canvas) {
 }
 
 fn draw_tile(canvas: &mut Canvas, game: &Game, pos: GridPos, tile: &Tile, biome: Biome, sx: f32, sy: f32) {
-    let hw = TILE_W * 0.5 * game.zoom;
-    let hh = TILE_H * 0.5 * game.zoom;
-    let depth = (tile.height + 2) as f32 * ELEV_PX * game.zoom;
+    let u = game.ui_scale();
+    let hw = TILE_W * 0.5 * game.zoom * u;
+    let hh = TILE_H * 0.5 * game.zoom * u;
+    let depth = (tile.height + 2) as f32 * ELEV_PX * game.zoom * u;
     let (cx, cy) = game.world_to_screen(pos.x as f32, pos.y as f32, tile.height as f32);
     let cx = cx + sx;
     let cy = cy + sy;
@@ -639,95 +657,51 @@ fn draw_tile(canvas: &mut Canvas, game: &Game, pos: GridPos, tile: &Tile, biome:
     let bottom = (cx, cy + hh);
     let left = (cx - hw, cy);
 
-    let (top_col, left_col, right_col, rim_col) = match tile.kind {
-        TileKind::Keep => (0xFFE9_F6FA, 0xFF7B_BBD1, 0xFF4F_8FA8, 0xFFFF_FFFF),
-        TileKind::Path => (0xFFEC_D7B4, 0xFFB0_8968, 0xFF8C_6A4E, 0xFFF7_EAD4),
-        TileKind::Portal => (0xFF7C_3AED, 0xFF4C_1D95, 0xFF2E_1065, 0xFFC4_B5FD),
-        _ => match biome {
-            Biome::SunnyMeadow => match tile.height {
-                0 => (0xFF6B_BF73, 0xFF8D_6E52, 0xFF68_4E37, 0xFF9E_E0A2),
-                1 => (0xFF86_D17B, 0xFF73_899E, 0xFF51_667A, 0xFFB5_E8A8),
-                // Distinct sunlit golden-meadow plateau cap for Height 2 perches!
-                _ => (0xFFB8_E37E, 0xFF64_748B, 0xFF47_5569, 0xFFFE_F08A),
-            },
-            Biome::FrostRidge => match tile.height {
-                0 => (0xFFCA_E9D5, 0xFF64_748B, 0xFF47_5569, 0xFFFF_FFFF),
-                1 => (0xFFDD_F0F7, 0xFF5A_6F85, 0xFF3E_5063, 0xFFFF_FFFF),
-                _ => (0xFFF0_F9FF, 0xFF47_5569, 0xFF33_4155, 0xFFFE_F08A),
-            },
-            Biome::AmberCanyon => match tile.height {
-                0 => (0xFFE0_B962, 0xFFA4_5D4B, 0xFF7D_4436, 0xFFFA_EDD2),
-                1 => (0xFFED_A15E, 0xFF94_4737, 0xFF6D_3024, 0xFFFF_E8D6),
-                _ => (0xFFF8_C97B, 0xFF7C_3A2C, 0xFF59_261B, 0xFFFE_F08A),
-            },
-            Biome::GothicEclipse => match tile.height {
-                0 => (0xFF4A_5568, 0xFF2D_3748, 0xFF1A_202C, 0xFF71_8096),
-                1 => (0xFF5A_4D7A, 0xFF32_2659, 0xFF1E_1B4B, 0xFF9F_7AEA),
-                _ => (0xFF74_5C9E, 0xFF3E_2B6B, 0xFF25_1747, 0xFFFE_F08A),
-            },
-        },
+    // Photo-real miniature isometric tile sprites for Grass, High-Ground, Path, Crystal, Pine!
+    let biome_tint = match biome {
+        Biome::SunnyMeadow => None,
+        Biome::FrostRidge => Some((0xFFCA_F0F8, 0.35)),
+        Biome::AmberCanyon => Some((0xFFF4_A261, 0.32)),
+        Biome::GothicEclipse => Some((0xFF3B_1F5E, 0.45)),
     };
 
-    let top_col = if tile.variant & 1 == 1 && tile.kind == TileKind::Grass {
-        lerp_color(top_col, 0xFFFF_FFFF, 0.05)
+    let use_photo = matches!(tile.kind, TileKind::Grass | TileKind::Path | TileKind::Crystal | TileKind::Pine);
+    if use_photo {
+        // Draw deep stone under-skirt for tall blocks so elevated tiles have full height
+        if tile.height >= 1 {
+            canvas.fill_quad([left, bottom, (bottom.0, bottom.1 + depth), (left.0, left.1 + depth)], 0xFF5D_666E, 1.0);
+            canvas.fill_quad([bottom, right, (right.0, right.1 + depth), (bottom.0, bottom.1 + depth)], 0xFF3E_464E, 1.0);
+        }
+        let sp = if tile.kind == TileKind::Path {
+            &canvas.atlas.tile_path
+        } else if tile.height >= 2 {
+            &canvas.atlas.tile_high
+        } else {
+            &canvas.atlas.tile_grass
+        };
+        // Align sprite top diamond vertex exactly to `top = (cx, cy - hh)` — zero allocation!
+        let draw_w = hw * 2.08;
+        let draw_h = draw_w * (sp.h as f32 / sp.w as f32);
+        let x0 = cx - draw_w * 0.5;
+        let y0 = cy - hh * 1.05;
+        blit_sprite(&mut canvas.buf, canvas.w, canvas.h, sp, x0, y0, draw_w, draw_h, biome_tint);
     } else {
-        top_col
-    };
-
-    // Cliff side faces
-    canvas.fill_quad([left, bottom, (bottom.0, bottom.1 + depth), (left.0, left.1 + depth)], left_col, 1.0);
-    canvas.fill_quad([bottom, right, (right.0, right.1 + depth), (bottom.0, bottom.1 + depth)], right_col, 1.0);
-
-    // Grass overhang turf lip on elevated blocks
-    if tile.kind == TileKind::Grass && tile.height >= 1 {
-        let cap_h = 8.0 * game.zoom;
-        let lip_l = if tile.height >= 2 { 0xFF8C_B85C } else { 0xFF58_A35E };
-        let lip_r = if tile.height >= 2 { 0xFF6C_9444 } else { 0xFF42_8249 };
-        canvas.fill_quad([left, bottom, (bottom.0, bottom.1 + cap_h), (left.0, left.1 + cap_h)], lip_l, 1.0);
-        canvas.fill_quad([bottom, right, (right.0, right.1 + cap_h), (bottom.0, bottom.1 + cap_h)], lip_r, 1.0);
-    }
-
-    // Top diamond face
-    canvas.fill_quad([top, right, bottom, left], top_col, 1.0);
-
-    // Art Clarity: crisp dark contour seam on all 4 diamond edges + center vertical cliff edge
-    canvas.draw_line(top.0, top.1, right.0, right.1, 0xFF0F_172A, 0.24, 2);
-    canvas.draw_line(right.0, right.1, bottom.0, bottom.1, 0xFF0F_172A, 0.30, 2);
-    canvas.draw_line(bottom.0, bottom.1, left.0, left.1, 0xFF0F_172A, 0.26, 2);
-    canvas.draw_line(left.0, left.1, top.0, top.1, 0xFF0F_172A, 0.22, 2);
-    canvas.draw_line(bottom.0, bottom.1, bottom.0, bottom.1 + depth, 0xFF0F_172A, 0.28, 2);
-
-    // Sunlit inner bevel on top-left edge
-    canvas.draw_line(top.0, top.1 + 1.5, left.0 + 2.0, left.1, rim_col, 0.65, 2);
-
-    // Unmistakable golden inner plateau trim on Height 2 high-ground spots!
-    if tile.kind == TileKind::Grass && tile.height >= 2 {
-        let inset = 0.80;
-        let it = (cx, cy - hh * inset);
-        let ir = (cx + hw * inset, cy);
-        let ib = (cx, cy + hh * inset);
-        let il = (cx - hw * inset, cy);
-        canvas.draw_line(it.0, it.1, ir.0, ir.1, 0xFFFE_F08A, 0.72, 2);
-        canvas.draw_line(ir.0, ir.1, ib.0, ib.1, 0xFFFE_F08A, 0.55, 2);
-        canvas.draw_line(ib.0, ib.1, il.0, il.1, 0xFFFE_F08A, 0.55, 2);
-        canvas.draw_line(il.0, il.1, it.0, it.1, 0xFFFE_F08A, 0.72, 2);
+        let (top_col, left_col, right_col, rim_col) = match tile.kind {
+            TileKind::Keep => (0xFFE9_F6FA, 0xFF7B_BBD1, 0xFF4F_8FA8, 0xFFFF_FFFF),
+            TileKind::Portal => (0xFF7C_3AED, 0xFF4C_1D95, 0xFF2E_1065, 0xFFC4_B5FD),
+            _ => (0xFF6B_BF73, 0xFF8D_6E52, 0xFF68_4E37, 0xFF9E_E0A2),
+        };
+        canvas.fill_quad([left, bottom, (bottom.0, bottom.1 + depth), (left.0, left.1 + depth)], left_col, 1.0);
+        canvas.fill_quad([bottom, right, (right.0, right.1 + depth), (bottom.0, bottom.1 + depth)], right_col, 1.0);
+        canvas.fill_quad([top, right, bottom, left], top_col, 1.0);
+        canvas.draw_line(top.0, top.1, right.0, right.1, 0xFF0F_172A, 0.24, 2);
+        canvas.draw_line(right.0, right.1, bottom.0, bottom.1, 0xFF0F_172A, 0.30, 2);
+        canvas.draw_line(bottom.0, bottom.1, left.0, left.1, 0xFF0F_172A, 0.26, 2);
+        canvas.draw_line(left.0, left.1, top.0, top.1, 0xFF0F_172A, 0.22, 2);
+        canvas.draw_line(top.0, top.1 + 1.5, left.0 + 2.0, left.1, rim_col, 0.65, 2);
     }
 
     match tile.kind {
-        TileKind::Path => {
-            // Recessed stone-curb edge + crisp cobbles
-            let inset = 0.84;
-            let it = (cx, cy - hh * inset);
-            let ir = (cx + hw * inset, cy);
-            let ib = (cx, cy + hh * inset);
-            let il = (cx - hw * inset, cy);
-            canvas.draw_line(it.0, it.1, ir.0, ir.1, 0xFF9C_6644, 0.45, 2);
-            canvas.draw_line(ir.0, ir.1, ib.0, ib.1, 0xFF9C_6644, 0.45, 2);
-            canvas.draw_line(ib.0, ib.1, il.0, il.1, 0xFF9C_6644, 0.45, 2);
-            canvas.draw_line(il.0, il.1, it.0, it.1, 0xFF9C_6644, 0.45, 2);
-            canvas.fill_ellipse(cx - 10.0 * game.zoom, cy - 3.0 * game.zoom, 10.0 * game.zoom, 5.0 * game.zoom, 0xFFF7_EAD4, 0.65);
-            canvas.fill_ellipse(cx + 12.0 * game.zoom, cy + 4.0 * game.zoom, 8.0 * game.zoom, 4.0 * game.zoom, 0xFFD4_B991, 0.55);
-        }
         TileKind::Portal => {
             let pulse = (game.time * 4.0).sin() * 0.12 + 0.88;
             canvas.fill_ellipse(cx, cy, hw * 0.68 * pulse, hh * 0.68 * pulse, 0xFFA7_8BFA, 0.94);
@@ -735,14 +709,14 @@ fn draw_tile(canvas: &mut Canvas, game: &Game, pos: GridPos, tile: &Tile, biome:
             canvas.fill_ellipse(cx, cy, hw * 0.40, hh * 0.40, 0xFF1E_1B4B, 0.98);
         }
         TileKind::Crystal => {
-            let s = game.zoom * 2.15;
+            let s = game.zoom * 2.15 * u;
             canvas.fill_ellipse(cx, cy + 1.5 * s, 9.5 * s, 4.8 * s, 0xFF0F_172A, 0.25);
             canvas.fill_tri((cx, cy - 23.0 * s), (cx - 7.5 * s, cy - 1.0 * s), (cx + 7.5 * s, cy - 1.0 * s), 0xFF0F_172A, 0.9);
             canvas.fill_tri((cx, cy - 21.0 * s), (cx - 6.0 * s, cy - 1.5 * s), (cx, cy + 1.5 * s), 0xFF7D_D3FC, 1.0);
             canvas.fill_tri((cx, cy - 21.0 * s), (cx, cy + 1.5 * s), (cx + 6.0 * s, cy - 1.5 * s), 0xFF0E_A5E9, 1.0);
         }
         TileKind::Pine => {
-            let s = game.zoom * 2.15;
+            let s = game.zoom * 2.15 * u;
             canvas.fill_ellipse(cx + 3.0 * s, cy + 2.0 * s, 11.0 * s, 5.5 * s, 0xFF0F_172A, 0.24);
             canvas.fill_rect((cx - 2.8 * s) as i32, (cy - 7.5 * s) as i32, (5.6 * s) as i32, (7.5 * s) as i32, 0xFF5C_3A21, 1.0);
             canvas.fill_tri((cx, cy - 26.0 * s), (cx - 12.0 * s, cy - 6.0 * s), (cx + 12.0 * s, cy - 6.0 * s), 0xFF1B_4332, 1.0);
@@ -768,14 +742,14 @@ fn draw_tile(canvas: &mut Canvas, game: &Game, pos: GridPos, tile: &Tile, biome:
 }
 
 fn draw_the_cube(canvas: &mut Canvas, game: &Game, sx: f32, sy: f32) {
-    let s = game.zoom * 2.22;
+    let s = game.zoom * 2.22 * game.ui_scale();
     let bob = game.cube_bob * 3.0 * s;
     let hop = game.cube_hop * 14.0 * s;
     let (cx, cy_ground) = game.world_to_screen(0.0, 0.0, 3.0);
     let cx = cx + sx;
     let cy_ground = cy_ground + sy;
     let sh_scale = (1.0 - game.cube_hop * 0.25).max(0.65);
-    canvas.fill_ellipse(cx, cy_ground + 2.5 * s, 21.5 * s * sh_scale, 9.8 * s * sh_scale, 0xFF0F_172A, 0.28);
+    canvas.fill_ellipse(cx, cy_ground + 2.5 * s, 21.5 * s * sh_scale, 9.8 * s * sh_scale, 0xFF0F_172A, 0.30);
     let stretch = 1.0 + game.cube_hop * 0.14;
     let squash = 1.0 - game.cube_hop * 0.09;
     let tint = if game.cube_hurt_timer > 0.1 {
@@ -785,88 +759,94 @@ fn draw_the_cube(canvas: &mut Canvas, game: &Game, sx: f32, sy: f32) {
     } else {
         None
     };
-    canvas.draw_rgba_sprite(CUBE_SPRITE_BYTES, cx, cy_ground + 4.0 * s - bob - hop, 54.0 * s * squash, 52.8 * s * stretch, tint);
+    let draw_w = 56.0 * s * squash;
+    let draw_h = 56.0 * s * stretch;
+    blit_sprite(
+        &mut canvas.buf,
+        canvas.w,
+        canvas.h,
+        &canvas.atlas.cube,
+        cx - draw_w * 0.5,
+        cy_ground + 6.0 * s - bob - hop - draw_h,
+        draw_w,
+        draw_h,
+        tint,
+    );
 }
 
-/// Bold, crisp ink-outlined towers with unmistakable silhouettes!
+/// Photo-real Ballista + bold outlined towers!
 fn draw_tower(canvas: &mut Canvas, game: &Game, t: &Tower, sx: f32, sy: f32) {
-    let s = game.zoom * 2.22;
+    let s = game.zoom * 2.22 * game.ui_scale();
     let (cx, cy) = game.world_to_screen(t.pos.x as f32, t.pos.y as f32, t.height as f32);
     let cx = cx + sx;
     let cy = cy + sy;
     let rec = t.recoil * 3.2 * s;
 
     if game.selected_tower == Some(t.id) {
-        canvas.stroke_ellipse(cx, cy, 23.0 * s, 11.5 * s, 0xFFFA_CC15, 0.98, 4);
+        canvas.stroke_ellipse(cx, cy, 24.0 * s, 12.0 * s, 0xFFFA_CC15, 0.98, 4);
     }
 
-    // Grounded contact shadow
-    canvas.fill_ellipse(cx, cy + 1.5 * s, 16.0 * s, 8.0 * s, 0xFF0F_172A, 0.28);
+    canvas.fill_ellipse(cx, cy + 2.0 * s, 18.0 * s, 9.0 * s, 0xFF0F_172A, 0.30);
 
-    // Crisp ink-outlined stone plinth
-    canvas.fill_ellipse(cx, cy - 0.5 * s, 14.2 * s, 7.2 * s, 0xFF0F_172A, 0.95);
-    canvas.fill_rect((cx - 12.5 * s) as i32, (cy - 11.5 * s) as i32, (25.0 * s) as i32, (11.0 * s) as i32, 0xFF0F_172A, 0.95);
-    canvas.fill_ellipse(cx, cy - 1.5 * s, 12.6 * s, 6.2 * s, 0xFF64_748B, 1.0);
-    canvas.fill_rect((cx - 11.0 * s) as i32, (cy - 11.0 * s) as i32, (22.0 * s) as i32, (9.5 * s) as i32, 0xFF94_A3B8, 1.0);
-    canvas.fill_ellipse(cx, cy - 11.0 * s, 11.0 * s, 5.5 * s, 0xFFE2_E8F0, 1.0);
+    if t.kind == TowerKind::Ballista {
+        let sp = &canvas.atlas.tower_ballista;
+        let draw_w = 50.0 * s;
+        let draw_h = draw_w * (sp.h as f32 / sp.w as f32);
+        blit_sprite(
+            &mut canvas.buf,
+            canvas.w,
+            canvas.h,
+            sp,
+            cx - draw_w * 0.5,
+            cy + 9.0 * s + rec * 0.5 - draw_h,
+            draw_w,
+            draw_h,
+            None,
+        );
+    } else {
+        canvas.fill_ellipse(cx, cy - 0.5 * s, 14.2 * s, 7.2 * s, 0xFF0F_172A, 0.95);
+        canvas.fill_rect((cx - 12.5 * s) as i32, (cy - 11.5 * s) as i32, (25.0 * s) as i32, (11.0 * s) as i32, 0xFF0F_172A, 0.95);
+        canvas.fill_ellipse(cx, cy - 1.5 * s, 12.6 * s, 6.2 * s, 0xFF64_748B, 1.0);
+        canvas.fill_rect((cx - 11.0 * s) as i32, (cy - 11.0 * s) as i32, (22.0 * s) as i32, (9.5 * s) as i32, 0xFF94_A3B8, 1.0);
+        canvas.fill_ellipse(cx, cy - 11.0 * s, 11.0 * s, 5.5 * s, 0xFFE2_E8F0, 1.0);
 
-    match t.kind {
-        TowerKind::Ballista => {
-            // Bold teal turret + angled crossbow arms + bright ice bolt
-            canvas.fill_round_rect((cx - 8.0 * s) as i32, (cy - 22.0 * s + rec) as i32, (16.0 * s) as i32, (12.0 * s) as i32, 5, 0xFF0F_172A, 0.95);
-            canvas.fill_round_rect((cx - 6.5 * s) as i32, (cy - 20.5 * s + rec) as i32, (13.0 * s) as i32, (9.0 * s) as i32, 4, 0xFF02_84C7, 1.0);
-            let ca = t.aim_angle.cos();
-            let sa = t.aim_angle.sin();
-            // Crossbow bow arms perpendicular to aim
-            let px = -sa * 10.5 * s;
-            let py = ca * 5.2 * s;
-            let mid_x = cx + ca * 5.0 * s;
-            let mid_y = cy - 17.0 * s + sa * 2.5 * s + rec;
-            canvas.draw_line(mid_x - px, mid_y - py, mid_x + px, mid_y + py, 0xFF0F_172A, 1.0, 6);
-            canvas.draw_line(mid_x - px, mid_y - py, mid_x + px, mid_y + py, 0xFF38_BDF8, 1.0, 3);
-            // Glowing ice bolt barrel
-            let bx = cx + ca * 17.5 * s;
-            let by = cy - 17.0 * s + sa * 8.8 * s + rec;
-            canvas.draw_line(cx, cy - 17.0 * s + rec, bx, by, 0xFF0F_172A, 1.0, 7);
-            canvas.draw_line(cx, cy - 17.0 * s + rec, bx, by, 0xFF7D_D3FC, 1.0, 4);
-            canvas.fill_circle(bx, by, 3.0 * s, 0xFFFF_FFFF, 1.0);
-        }
-        TowerKind::Mortar => {
-            // Heavy ink-outlined navy dome cannon + bright cyan rim
-            canvas.fill_circle(cx, cy - 17.0 * s + rec, 11.2 * s, 0xFF0F_172A, 1.0);
-            canvas.fill_circle(cx, cy - 17.0 * s + rec, 9.6 * s, 0xFF1E_3A5F, 1.0);
-            canvas.fill_ellipse(cx, cy - 23.0 * s + rec, 8.8 * s, 4.6 * s, 0xFF0F_172A, 1.0);
-            canvas.fill_ellipse(cx, cy - 23.0 * s + rec, 7.4 * s, 3.8 * s, 0xFF38_BDF8, 1.0);
-            canvas.fill_ellipse(cx, cy - 23.5 * s + rec, 4.5 * s, 2.3 * s, 0xFF0B_1120, 1.0);
-        }
-        TowerKind::Prism => {
-            let bob = (game.time * 4.5 + t.id as f32).sin() * 2.5 * s;
-            canvas.stroke_ellipse(cx, cy - 12.0 * s, 9.5 * s, 4.8 * s, 0xFFC0_84FC, 0.8, 2);
-            canvas.fill_tri((cx, cy - 37.5 * s + bob), (cx - 9.2 * s, cy - 19.0 * s + bob), (cx + 9.2 * s, cy - 19.0 * s + bob), 0xFF0F_172A, 0.95);
-            canvas.fill_tri((cx, cy - 10.0 * s + bob), (cx - 9.2 * s, cy - 19.0 * s + bob), (cx + 9.2 * s, cy - 19.0 * s + bob), 0xFF0F_172A, 0.95);
-            canvas.fill_tri((cx, cy - 35.0 * s + bob), (cx - 7.5 * s, cy - 19.0 * s + bob), (cx, cy - 12.0 * s + bob), 0xFFD8_B4FE, 1.0);
-            canvas.fill_tri((cx, cy - 35.0 * s + bob), (cx, cy - 12.0 * s + bob), (cx + 7.5 * s, cy - 19.0 * s + bob), 0xFF7E_22CE, 1.0);
-        }
-        TowerKind::Shredder => {
-            canvas.fill_round_rect((cx - 9.0 * s) as i32, (cy - 19.0 * s) as i32, (18.0 * s) as i32, (9.0 * s) as i32, 4, 0xFF0F_172A, 1.0);
-            canvas.fill_round_rect((cx - 7.5 * s) as i32, (cy - 17.8 * s) as i32, (15.0 * s) as i32, (6.5 * s) as i32, 3, 0xFF33_4155, 1.0);
-            canvas.fill_ellipse(cx, cy - 19.5 * s + rec, 13.5 * s, 6.4 * s, 0xFF0F_172A, 1.0);
-            canvas.fill_ellipse(cx, cy - 19.5 * s + rec, 11.8 * s, 5.4 * s, 0xFFF5_9E0B, 1.0);
-            canvas.fill_ellipse(cx, cy - 19.5 * s + rec, 4.8 * s, 2.3 * s, 0xFFFF_FBEB, 1.0);
+        match t.kind {
+            TowerKind::Mortar => {
+                canvas.fill_circle(cx, cy - 17.0 * s + rec, 11.2 * s, 0xFF0F_172A, 1.0);
+                canvas.fill_circle(cx, cy - 17.0 * s + rec, 9.6 * s, 0xFF1E_3A5F, 1.0);
+                canvas.fill_ellipse(cx, cy - 23.0 * s + rec, 8.8 * s, 4.6 * s, 0xFF0F_172A, 1.0);
+                canvas.fill_ellipse(cx, cy - 23.0 * s + rec, 7.4 * s, 3.8 * s, 0xFF38_BDF8, 1.0);
+                canvas.fill_ellipse(cx, cy - 23.5 * s + rec, 4.5 * s, 2.3 * s, 0xFF0B_1120, 1.0);
+            }
+            TowerKind::Prism => {
+                let bob = (game.time * 4.5 + t.id as f32).sin() * 2.5 * s;
+                canvas.stroke_ellipse(cx, cy - 12.0 * s, 9.5 * s, 4.8 * s, 0xFFC0_84FC, 0.8, 2);
+                canvas.fill_tri((cx, cy - 37.5 * s + bob), (cx - 9.2 * s, cy - 19.0 * s + bob), (cx + 9.2 * s, cy - 19.0 * s + bob), 0xFF0F_172A, 0.95);
+                canvas.fill_tri((cx, cy - 10.0 * s + bob), (cx - 9.2 * s, cy - 19.0 * s + bob), (cx + 9.2 * s, cy - 19.0 * s + bob), 0xFF0F_172A, 0.95);
+                canvas.fill_tri((cx, cy - 35.0 * s + bob), (cx - 7.5 * s, cy - 19.0 * s + bob), (cx, cy - 12.0 * s + bob), 0xFFD8_B4FE, 1.0);
+                canvas.fill_tri((cx, cy - 35.0 * s + bob), (cx, cy - 12.0 * s + bob), (cx + 7.5 * s, cy - 19.0 * s + bob), 0xFF7E_22CE, 1.0);
+            }
+            TowerKind::Shredder => {
+                canvas.fill_round_rect((cx - 9.0 * s) as i32, (cy - 19.0 * s) as i32, (18.0 * s) as i32, (9.0 * s) as i32, 4, 0xFF0F_172A, 1.0);
+                canvas.fill_round_rect((cx - 7.5 * s) as i32, (cy - 17.8 * s) as i32, (15.0 * s) as i32, (6.5 * s) as i32, 3, 0xFF33_4155, 1.0);
+                canvas.fill_ellipse(cx, cy - 19.5 * s + rec, 13.5 * s, 6.4 * s, 0xFF0F_172A, 1.0);
+                canvas.fill_ellipse(cx, cy - 19.5 * s + rec, 11.8 * s, 5.4 * s, 0xFFF5_9E0B, 1.0);
+                canvas.fill_ellipse(cx, cy - 19.5 * s + rec, 4.8 * s, 2.3 * s, 0xFFFF_FBEB, 1.0);
+            }
+            TowerKind::Ballista => {}
         }
     }
 
-    // Crisp level pips (gold -> purple when Lv 3 specialized!)
     for lv in 0..t.level {
         let px = cx - ((t.level as f32 - 1.0) * 3.5 * s) + lv as f32 * 7.0 * s;
         let pcol = if t.branch != TowerBranch::None { 0xFF8B_5CF6 } else { 0xFFF5_9E0B };
-        canvas.fill_circle(px, cy + 5.5 * s, 3.2 * s, 0xFF0F_172A, 0.95);
-        canvas.fill_circle(px, cy + 5.5 * s, 2.2 * s, pcol, 1.0);
+        canvas.fill_circle(px, cy + 7.0 * s, 3.2 * s, 0xFF0F_172A, 0.95);
+        canvas.fill_circle(px, cy + 7.0 * s, 2.2 * s, pcol, 1.0);
     }
 }
 
 fn draw_enemy(canvas: &mut Canvas, game: &Game, e: &Enemy, sx: f32, sy: f32) {
-    let s = game.zoom * 2.22;
+    let s = game.zoom * 2.22 * game.ui_scale();
     let bob = e.bob_phase.sin().abs() * 3.2 * s;
     let (cx, cy_ground) = game.world_to_screen(e.x, e.y, e.z);
     let cx = cx + sx;
@@ -937,66 +917,76 @@ fn draw_enemy(canvas: &mut Canvas, game: &Game, e: &Enemy, sx: f32, sy: f32) {
 }
 
 fn draw_hud_pills(canvas: &mut Canvas, game: &Game) {
+    let u = game.ui_scale();
+    let si = |v: f32| (v * u).round() as i32;
     let pill = |c: &mut Canvas, x: i32, y: i32, w: i32, label: &str, col: u32| {
-        c.fill_round_rect(x + 2, y + 4, w, 60, 26, 0xFF0F_172A, 0.16);
-        c.fill_round_rect(x, y, w, 60, 26, 0xFFFF_FFFF, 0.96);
-        c.draw_text_centered(label, x as f32 + w as f32 * 0.5, y as f32 + 40.0, 28.0, true, col, false);
+        let px = si(x as f32);
+        let py = si(y as f32);
+        let pw = si(w as f32);
+        let ph = si(60.0);
+        let pr = si(26.0);
+        c.fill_round_rect(px + 2, py + 3, pw, ph, pr, 0xFF0F_172A, 0.16);
+        c.fill_round_rect(px, py, pw, ph, pr, 0xFFFF_FFFF, 0.96);
+        c.draw_text_centered(label, px as f32 + pw as f32 * 0.5, py as f32 + ph as f32 * 0.67, 28.0 * u, true, col, false);
     };
 
     pill(canvas, 32, 26, 246, &format!("Wave {}/{}", game.wave, MAX_WAVES), 0xFF0F_172A);
     pill(canvas, 296, 26, 184, &format!("{}g", game.gold), 0xFFD9_7706);
     pill(canvas, 498, 26, 202, &format!("{} HP", game.keep_hp), 0xFF16_A34A);
 
-    let bx = 32;
-    let by = 98;
-    let bw = 384;
-    canvas.fill_round_rect(bx, by, bw, 40, 18, 0xFF0F_172A, 0.62);
+    let bx = si(32.0);
+    let by = si(98.0);
+    let bw = si(384.0);
+    let bh = si(40.0);
+    canvas.fill_round_rect(bx, by, bw, bh, si(18.0), 0xFF0F_172A, 0.62);
     let xp_ratio = (game.xp as f32 / game.xp_next.max(1) as f32).clamp(0.0, 1.0);
     if xp_ratio > 0.02 {
-        canvas.fill_round_rect(bx + 3, by + 3, ((bw - 6) as f32 * xp_ratio) as i32, 34, 15, 0xFF8B_5CF6, 0.94);
+        canvas.fill_round_rect(bx + 2, by + 2, ((bw - 4) as f32 * xp_ratio) as i32, bh - 4, si(15.0), 0xFF8B_5CF6, 0.94);
     }
     canvas.draw_text_centered(
         &format!("Lv {}  •  {}", game.run_level, game.biome().name()),
         bx as f32 + bw as f32 * 0.5,
-        by as f32 + 28.0,
-        21.5,
+        by as f32 + bh as f32 * 0.70,
+        21.5 * u,
         true,
         0xFFFF_FFFF,
         false,
     );
 
     let sr = game.top_bar_speed_rect();
-    canvas.fill_round_rect(sr.x + 2, sr.y + 4, sr.w, sr.h, 24, 0xFF0F_172A, 0.14);
-    canvas.fill_round_rect(sr.x, sr.y, sr.w, sr.h, 24, 0xFFFF_FFFF, 0.96);
-    canvas.draw_text_centered(&format!("{}×", game.speed_mult), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + 40.0, 28.0, true, 0xFF0E_A5E9, false);
+    canvas.fill_round_rect(sr.x + 2, sr.y + 3, sr.w, sr.h, si(24.0), 0xFF0F_172A, 0.14);
+    canvas.fill_round_rect(sr.x, sr.y, sr.w, sr.h, si(24.0), 0xFFFF_FFFF, 0.96);
+    canvas.draw_text_centered(&format!("{}×", game.speed_mult), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + sr.h as f32 * 0.67, 28.0 * u, true, 0xFF0E_A5E9, false);
 
     let mr = game.top_bar_mute_rect();
-    canvas.fill_round_rect(mr.x + 2, mr.y + 4, mr.w, mr.h, 24, 0xFF0F_172A, 0.14);
-    canvas.fill_round_rect(mr.x, mr.y, mr.w, mr.h, 24, 0xFFFF_FFFF, 0.96);
-    canvas.draw_text_centered(if game.muted { "Mute" } else { "SFX" }, mr.x as f32 + mr.w as f32 * 0.5, mr.y as f32 + 40.0, 25.0, true, if game.muted { 0xFFEF_4444 } else { 0xFF33_4155 }, false);
+    canvas.fill_round_rect(mr.x + 2, mr.y + 3, mr.w, mr.h, si(24.0), 0xFF0F_172A, 0.14);
+    canvas.fill_round_rect(mr.x, mr.y, mr.w, mr.h, si(24.0), 0xFFFF_FFFF, 0.96);
+    canvas.draw_text_centered(if game.muted { "Mute" } else { "SFX" }, mr.x as f32 + mr.w as f32 * 0.5, mr.y as f32 + mr.h as f32 * 0.67, 25.0 * u, true, if game.muted { 0xFFEF_4444 } else { 0xFF33_4155 }, false);
 }
 
 fn draw_bottom_dock(canvas: &mut Canvas, game: &Game) {
+    let u = game.ui_scale();
+    let si = |v: f32| (v * u).round() as i32;
     if let Some(id) = game.selected_tower {
         if let Some(t) = game.towers.iter().find(|t| t.id == id) {
             let ur = game.sel_upgrade_rect();
             let ucost = game.upgrade_cost(t);
             let can_up = t.level < 5 && game.gold >= ucost;
-            canvas.fill_round_rect(ur.x + 2, ur.y + 4, ur.w, ur.h, 22, 0xFF0F_172A, 0.18);
-            canvas.fill_round_rect(ur.x, ur.y, ur.w, ur.h, 22, if can_up { 0xFF0E_A5E9 } else { 0xFF94_A3B8 }, 0.97);
+            canvas.fill_round_rect(ur.x + 2, ur.y + 3, ur.w, ur.h, si(22.0), 0xFF0F_172A, 0.18);
+            canvas.fill_round_rect(ur.x, ur.y, ur.w, ur.h, si(22.0), if can_up { 0xFF0E_A5E9 } else { 0xFF94_A3B8 }, 0.97);
             let ulabel = if t.level >= 5 { "Max Lv".into() } else if t.level == 2 { format!("Spec {}g", ucost) } else { format!("Up {}g", ucost) };
-            canvas.draw_text_centered(&ulabel, ur.x as f32 + ur.w as f32 * 0.5, ur.y as f32 + ur.h as f32 * 0.64, 26.0, true, 0xFFFF_FFFF, false);
+            canvas.draw_text_centered(&ulabel, ur.x as f32 + ur.w as f32 * 0.5, ur.y as f32 + ur.h as f32 * 0.64, 26.0 * u, true, 0xFFFF_FFFF, false);
 
             let sr = game.sel_sell_rect();
             let refund = (t.invested as f32 * 0.72) as i32;
-            canvas.fill_round_rect(sr.x + 2, sr.y + 4, sr.w, sr.h, 22, 0xFF0F_172A, 0.18);
-            canvas.fill_round_rect(sr.x, sr.y, sr.w, sr.h, 22, 0xFFEF_4444, 0.96);
-            canvas.draw_text_centered(&format!("Sell {}g", refund), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + sr.h as f32 * 0.64, 26.0, true, 0xFFFF_FFFF, false);
+            canvas.fill_round_rect(sr.x + 2, sr.y + 3, sr.w, sr.h, si(22.0), 0xFF0F_172A, 0.18);
+            canvas.fill_round_rect(sr.x, sr.y, sr.w, sr.h, si(22.0), 0xFFEF_4444, 0.96);
+            canvas.draw_text_centered(&format!("Sell {}g", refund), sr.x as f32 + sr.w as f32 * 0.5, sr.y as f32 + sr.h as f32 * 0.64, 26.0 * u, true, 0xFFFF_FFFF, false);
 
             let tr = game.sel_target_rect();
-            canvas.fill_round_rect(tr.x + 2, tr.y + 4, tr.w, tr.h, 22, 0xFF0F_172A, 0.14);
-            canvas.fill_round_rect(tr.x, tr.y, tr.w, tr.h, 22, 0xFFFF_FFFF, 0.97);
-            canvas.draw_text_centered(t.target_mode.label(), tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + tr.h as f32 * 0.64, 25.0, true, 0xFF0F_172A, false);
+            canvas.fill_round_rect(tr.x + 2, tr.y + 3, tr.w, tr.h, si(22.0), 0xFF0F_172A, 0.14);
+            canvas.fill_round_rect(tr.x, tr.y, tr.w, tr.h, si(22.0), 0xFFFF_FFFF, 0.97);
+            canvas.draw_text_centered(t.target_mode.label(), tr.x as f32 + tr.w as f32 * 0.5, tr.y as f32 + tr.h as f32 * 0.64, 25.0 * u, true, 0xFF0F_172A, false);
         }
     }
 
@@ -1006,10 +996,10 @@ fn draw_bottom_dock(canvas: &mut Canvas, game: &Game) {
         let selected = game.selected_build == Some(*kind);
         let cost = game.tower_cost(*kind);
 
-        canvas.fill_round_rect(r.x + 3, r.y + 6, r.w, r.h, 26, 0xFF0F_172A, 0.16);
+        canvas.fill_round_rect(r.x + 2, r.y + 4, r.w, r.h, si(26.0), 0xFF0F_172A, 0.16);
         let bg = if !unlocked { 0xFFE2_E8F0 } else if selected { 0xFF0E_A5E9 } else { 0xFFFF_FFFF };
         let fg = if selected { 0xFFFF_FFFF } else if unlocked { 0xFF0F_172A } else { 0xFF94_A3B8 };
-        canvas.fill_round_rect(r.x, r.y, r.w, r.h, 26, bg, 0.97);
+        canvas.fill_round_rect(r.x, r.y, r.w, r.h, si(26.0), bg, 0.97);
 
         let icon_col = match kind {
             TowerKind::Ballista => 0xFF02_84C7,
@@ -1017,41 +1007,41 @@ fn draw_bottom_dock(canvas: &mut Canvas, game: &Game) {
             TowerKind::Prism => 0xFF93_33EA,
             TowerKind::Shredder => 0xFFD9_7706,
         };
-        canvas.fill_circle(r.x as f32 + 44.0, r.y as f32 + r.h as f32 * 0.5, 22.0, if unlocked { icon_col } else { 0xFFCB_D5E1 }, 1.0);
-        canvas.draw_text_centered(kind.hotkey(), r.x as f32 + 44.0, r.y as f32 + r.h as f32 * 0.5 + 9.0, 26.0, true, 0xFFFF_FFFF, false);
+        canvas.fill_circle(r.x as f32 + 44.0 * u, r.y as f32 + r.h as f32 * 0.5, 22.0 * u, if unlocked { icon_col } else { 0xFFCB_D5E1 }, 1.0);
+        canvas.draw_text_centered(kind.hotkey(), r.x as f32 + 44.0 * u, r.y as f32 + r.h as f32 * 0.5 + 9.0 * u, 26.0 * u, true, 0xFFFF_FFFF, false);
 
-        canvas.draw_text(kind.name(), r.x as f32 + 80.0, r.y as f32 + 45.0, 23.0, true, fg, false);
+        canvas.draw_text(kind.name(), r.x as f32 + 80.0 * u, r.y as f32 + 45.0 * u, 23.0 * u, true, fg, false);
         if unlocked {
             let cost_col = if selected { 0xFFFE_F08A } else if game.gold >= cost { 0xFFD9_7706 } else { 0xFFEF_4444 };
-            canvas.draw_text(&format!("{}g", cost), r.x as f32 + 80.0, r.y as f32 + 82.0, 28.0, true, cost_col, false);
+            canvas.draw_text(&format!("{}g", cost), r.x as f32 + 80.0 * u, r.y as f32 + 82.0 * u, 28.0 * u, true, cost_col, false);
         } else {
-            canvas.draw_text("Locked", r.x as f32 + 80.0, r.y as f32 + 80.0, 22.0, false, 0xFF94_A3B8, false);
+            canvas.draw_text("Locked", r.x as f32 + 80.0 * u, r.y as f32 + 80.0 * u, 22.0 * u, false, 0xFF94_A3B8, false);
         }
     }
 
     let wr = game.wave_btn_rect();
     if game.phase == Phase::Build {
         let preview = game.next_wave_summary();
-        let pw = (canvas.text.measure(&preview, 21.0, true) + 38.0).round() as i32;
+        let pw = (canvas.text.measure(&preview, 21.0 * u, true) + 38.0 * u).round() as i32;
         let px = if game.is_portrait() { (canvas.w as i32 - pw) / 2 } else { wr.x + wr.w - pw };
         let py = if game.is_portrait() {
             if game.selected_tower.is_some() {
-                game.sel_upgrade_rect().y - 54
+                game.sel_upgrade_rect().y - si(54.0)
             } else {
-                game.tower_btn_rect(0).y - 54
+                game.tower_btn_rect(0).y - si(54.0)
             }
         } else {
-            wr.y - 52
+            wr.y - si(52.0)
         };
-        canvas.fill_round_rect(px, py, pw, 40, 16, 0xFF0F_172A, 0.78);
-        canvas.draw_text_centered(&preview, px as f32 + pw as f32 * 0.5, py as f32 + 27.0, 21.0, true, 0xFFFF_FFFF, false);
+        canvas.fill_round_rect(px, py, pw, si(40.0), si(16.0), 0xFF0F_172A, 0.78);
+        canvas.draw_text_centered(&preview, px as f32 + pw as f32 * 0.5, py as f32 + si(27.0) as f32, 21.0 * u, true, 0xFFFF_FFFF, false);
 
-        canvas.fill_round_rect(wr.x + 3, wr.y + 6, wr.w, wr.h, 28, 0xFF0F_172A, 0.24);
-        canvas.fill_round_rect(wr.x, wr.y, wr.w, wr.h, 28, 0xFF16_A34A, 0.98);
-        canvas.draw_text_centered("Next Wave", wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + wr.h as f32 * 0.62, 34.0, true, 0xFFFF_FFFF, false);
+        canvas.fill_round_rect(wr.x + 2, wr.y + 4, wr.w, wr.h, si(28.0), 0xFF0F_172A, 0.24);
+        canvas.fill_round_rect(wr.x, wr.y, wr.w, wr.h, si(28.0), 0xFF16_A34A, 0.98);
+        canvas.draw_text_centered("Next Wave", wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + wr.h as f32 * 0.62, 34.0 * u, true, 0xFFFF_FFFF, false);
     } else {
-        canvas.fill_round_rect(wr.x, wr.y, wr.w, wr.h, 28, 0xFF6D_28D9, 0.96);
-        canvas.draw_text_centered(&format!("{} left", game.enemies.len()), wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + wr.h as f32 * 0.62, 34.0, true, 0xFFFF_FFFF, false);
+        canvas.fill_round_rect(wr.x, wr.y, wr.w, wr.h, si(28.0), 0xFF6D_28D9, 0.96);
+        canvas.draw_text_centered(&format!("{} left", game.enemies.len()), wr.x as f32 + wr.w as f32 * 0.5, wr.y as f32 + wr.h as f32 * 0.62, 34.0 * u, true, 0xFFFF_FFFF, false);
     }
 }
 

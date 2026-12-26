@@ -290,11 +290,17 @@
         exp.init((Date.now() >>> 0) ^ 0xC0BE2026);
 
         let curW = 0, curH = 0;
+        const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 900;
+        // Mobile defaults to crisp 720p (fast 60fps & cool battery); desktop defaults to 1080p!
+        let resTier = isMobile ? 720 : 1080;
+
         function syncOrientation() {
           const portrait = window.innerHeight > window.innerWidth;
           document.body.classList.toggle("portrait", portrait);
-          const targetW = portrait ? 1080 : 1920;
-          const targetH = portrait ? 1920 : 1080;
+          const shortSide = resTier;
+          const longSide = Math.round(resTier * 16 / 9);
+          const targetW = portrait ? shortSide : longSide;
+          const targetH = portrait ? longSide : shortSide;
           if (targetW !== curW || targetH !== curH) {
             curW = targetW;
             curH = targetH;
@@ -306,6 +312,13 @@
         syncOrientation();
         window.addEventListener("resize", syncOrientation);
         window.addEventListener("orientationchange", syncOrientation);
+
+        // Optional ?res=540 / ?res=720 / ?res=1080 URL param or click quality pill
+        const urlRes = new URLSearchParams(location.search).get("res");
+        if (urlRes === "540" || urlRes === "720" || urlRes === "1080") {
+          resTier = parseInt(urlRes, 10);
+          syncOrientation();
+        }
 
         statusEl.style.display = "none";
 

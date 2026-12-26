@@ -96,9 +96,33 @@ const CUBE_QUIPS: [&str; 12] = [
 ];
 
 // Responsive layout rects (shared by simulation hit-testing and renderer)
+// Scales seamlessly across 540p, 720p, and 1080p in both Landscape & Portrait!
 impl Game {
     pub fn is_portrait(&self) -> bool {
         self.view_h > self.view_w
+    }
+
+    /// Scale factor relative to 1080p reference (1.0 at 1080p, 0.667 at 720p, 0.5 at 540p).
+    pub fn ui_scale(&self) -> f32 {
+        (self.view_w.min(self.view_h) as f32) / 1080.0
+    }
+
+    pub fn logical_w(&self) -> f32 {
+        self.view_w as f32 / self.ui_scale()
+    }
+
+    pub fn logical_h(&self) -> f32 {
+        self.view_h as f32 / self.ui_scale()
+    }
+
+    fn sc_rect(&self, x: i32, y: i32, w: i32, h: i32) -> Rect {
+        let s = self.ui_scale();
+        Rect::new(
+            (x as f32 * s).round() as i32,
+            (y as f32 * s).round() as i32,
+            (w as f32 * s).round() as i32,
+            (h as f32 * s).round() as i32,
+        )
     }
 
     pub fn set_viewport(&mut self, w: usize, h: usize) {
@@ -107,151 +131,151 @@ impl Game {
         if self.view_w != w || self.view_h != h {
             self.view_w = w;
             self.view_h = h;
+            let s = self.ui_scale();
             if self.is_portrait() {
-                self.cam_x = -20.0;
-                self.cam_y = -110.0;
+                self.cam_x = -20.0 * s;
+                self.cam_y = -110.0 * s;
                 self.zoom = 0.92;
             } else {
-                self.cam_x = -36.0;
-                self.cam_y = -100.0;
+                self.cam_x = -36.0 * s;
+                self.cam_y = -100.0 * s;
                 self.zoom = 1.15;
             }
         }
     }
 
     pub fn top_bar_speed_rect(&self) -> Rect {
+        let vw = self.logical_w().round() as i32;
         if self.is_portrait() {
-            Rect::new(self.view_w as i32 - 246, 102, 104, 58)
+            self.sc_rect(vw - 246, 102, 104, 58)
         } else {
-            Rect::new(self.view_w as i32 - 260, 26, 108, 60)
+            self.sc_rect(vw - 260, 26, 108, 60)
         }
     }
 
     pub fn top_bar_mute_rect(&self) -> Rect {
+        let vw = self.logical_w().round() as i32;
         if self.is_portrait() {
-            Rect::new(self.view_w as i32 - 128, 102, 104, 58)
+            self.sc_rect(vw - 128, 102, 104, 58)
         } else {
-            Rect::new(self.view_w as i32 - 136, 26, 108, 60)
+            self.sc_rect(vw - 136, 26, 108, 60)
         }
     }
 
     pub fn wave_btn_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            Rect::new(28, vh - 126, vw - 56, 98)
+            self.sc_rect(28, vh - 126, vw - 56, 98)
         } else {
-            Rect::new(vw - 344, vh - 124, 312, 92)
+            self.sc_rect(vw - 344, vh - 124, 312, 92)
         }
     }
 
     pub fn tower_btn_rect(&self, idx: usize) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            // Thumb-friendly 2x2 grid above the Next Wave button
             let col = (idx % 2) as i32;
             let row = (idx / 2) as i32;
             let gap = 18;
             let w = (vw - 56 - gap) / 2;
             let h = 112;
             let y0 = vh - 126 - 24 - 2 * h - gap;
-            Rect::new(28 + col * (w + gap), y0 + row * (h + gap), w, h)
+            self.sc_rect(28 + col * (w + gap), y0 + row * (h + gap), w, h)
         } else {
             let w = 248;
             let gap = 20;
             let total = 4 * w + 3 * gap;
             let start_x = (vw - total) / 2 - 104;
-            Rect::new(start_x + (idx as i32) * (w + gap), vh - 138, w, 108)
+            self.sc_rect(start_x + (idx as i32) * (w + gap), vh - 138, w, 108)
         }
     }
 
     pub fn sel_upgrade_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
             let gap = 14;
             let w = (vw - 56 - 2 * gap) / 3;
-            Rect::new(28, vh - 468, w, 74)
+            self.sc_rect(28, vh - 468, w, 74)
         } else {
-            Rect::new(520, vh - 224, 248, 64)
+            self.sc_rect(520, vh - 224, 248, 64)
         }
     }
 
     pub fn sel_sell_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
             let gap = 14;
             let w = (vw - 56 - 2 * gap) / 3;
-            Rect::new(28 + w + gap, vh - 468, w, 74)
+            self.sc_rect(28 + w + gap, vh - 468, w, 74)
         } else {
-            Rect::new(788, vh - 224, 224, 64)
+            self.sc_rect(788, vh - 224, 224, 64)
         }
     }
 
     pub fn sel_target_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
             let gap = 14;
             let w = (vw - 56 - 2 * gap) / 3;
-            Rect::new(28 + 2 * (w + gap), vh - 468, w, 74)
+            self.sc_rect(28 + 2 * (w + gap), vh - 468, w, 74)
         } else {
-            Rect::new(1032, vh - 224, 248, 64)
+            self.sc_rect(1032, vh - 224, 248, 64)
         }
     }
 
     pub fn card_rect(&self, idx: usize, count: usize) -> Rect {
-        let vw = self.view_w as i32;
+        let vw = self.logical_w().round() as i32;
         if self.is_portrait() {
-            // Tall, spacious vertical stack of wide cards for easy one-thumb tapping
             let w = vw - 96;
             let h = 290;
             let gap = 32;
             let y0 = 420;
-            Rect::new(48, y0 + (idx as i32) * (h + gap), w, h)
+            self.sc_rect(48, y0 + (idx as i32) * (h + gap), w, h)
         } else {
             let w = 456;
             let h = 456;
             let gap = 46;
             let total = (count as i32) * w + (count.saturating_sub(1) as i32) * gap;
             let start_x = (vw - total) / 2;
-            Rect::new(start_x + (idx as i32) * (w + gap), 330, w, h)
+            self.sc_rect(start_x + (idx as i32) * (w + gap), 330, w, h)
         }
     }
 
     pub fn title_play_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            Rect::new(80, vh - 330, vw - 160, 110)
+            self.sc_rect(80, vh - 330, vw - 160, 110)
         } else {
-            Rect::new((vw - 680) / 2, 814, 324, 98)
+            self.sc_rect((vw - 680) / 2, 814, 324, 98)
         }
     }
 
     pub fn title_tech_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            Rect::new(80, vh - 196, vw - 160, 100)
+            self.sc_rect(80, vh - 196, vw - 160, 100)
         } else {
-            Rect::new((vw - 680) / 2 + 356, 814, 324, 98)
+            self.sc_rect((vw - 680) / 2 + 356, 814, 324, 98)
         }
     }
 
     pub fn tech_node_rect(&self, idx: usize) -> Rect {
-        let vw = self.view_w as i32;
+        let vw = self.logical_w().round() as i32;
         if self.is_portrait() {
-            // 2x3 grid in portrait
             let col = (idx % 2) as i32;
             let row = (idx / 2) as i32;
             let gx = 24;
             let gy = 24;
             let w = (vw - 64 - gx) / 2;
             let h = 260;
-            Rect::new(32 + col * (w + gx), 340 + row * (h + gy), w, h)
+            self.sc_rect(32 + col * (w + gx), 340 + row * (h + gy), w, h)
         } else {
             let col = (idx % 3) as i32;
             let row = (idx / 3) as i32;
@@ -260,53 +284,53 @@ impl Game {
             let gx = 36;
             let gy = 36;
             let start_x = (vw - (3 * w + 2 * gx)) / 2;
-            Rect::new(start_x + col * (w + gx), 290 + row * (h + gy), w, h)
+            self.sc_rect(start_x + col * (w + gx), 290 + row * (h + gy), w, h)
         }
     }
 
     pub fn tech_back_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            Rect::new(80, vh - 170, vw - 160, 102)
+            self.sc_rect(80, vh - 170, vw - 160, 102)
         } else {
-            Rect::new((vw - 350) / 2, 864, 350, 88)
+            self.sc_rect((vw - 350) / 2, 864, 350, 88)
         }
     }
 
     pub fn branch_rect(&self, idx: usize) -> Rect {
-        let vw = self.view_w as i32;
+        let vw = self.logical_w().round() as i32;
         if self.is_portrait() {
             let w = vw - 96;
             let h = 340;
             let gap = 42;
-            Rect::new(48, 490 + (idx as i32) * (h + gap), w, h)
+            self.sc_rect(48, 490 + (idx as i32) * (h + gap), w, h)
         } else {
             let w = 528;
             let h = 380;
             let gap = 64;
             let start_x = (vw - (2 * w + gap)) / 2;
-            Rect::new(start_x + (idx as i32) * (w + gap), 368, w, h)
+            self.sc_rect(start_x + (idx as i32) * (w + gap), 368, w, h)
         }
     }
 
     pub fn end_retry_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            Rect::new(80, vh - 350, vw - 160, 106)
+            self.sc_rect(80, vh - 350, vw - 160, 106)
         } else {
-            Rect::new((vw - 720) / 2, 704, 342, 96)
+            self.sc_rect((vw - 720) / 2, 704, 342, 96)
         }
     }
 
     pub fn end_tech_rect(&self) -> Rect {
-        let vw = self.view_w as i32;
-        let vh = self.view_h as i32;
+        let vw = self.logical_w().round() as i32;
+        let vh = self.logical_h().round() as i32;
         if self.is_portrait() {
-            Rect::new(80, vh - 216, vw - 160, 100)
+            self.sc_rect(80, vh - 216, vw - 160, 100)
         } else {
-            Rect::new((vw - 720) / 2 + 378, 704, 342, 96)
+            self.sc_rect((vw - 720) / 2 + 378, 704, 342, 96)
         }
     }
 }
@@ -541,18 +565,20 @@ impl Game {
     }
 
     pub fn world_to_screen(&self, wx: f32, wy: f32, wz: f32) -> (f32, f32) {
-        let hw = TILE_W * 0.5 * self.zoom;
-        let hh = TILE_H * 0.5 * self.zoom;
+        let u = self.ui_scale();
+        let hw = TILE_W * 0.5 * self.zoom * u;
+        let hh = TILE_H * 0.5 * self.zoom * u;
         let sx = (wx - wy) * hw + (self.view_w as f32 * 0.5) + self.cam_x;
         let cy_anchor = if self.is_portrait() { 0.43 } else { 0.48 };
-        let sy = (wx + wy) * hh - wz * ELEV_PX * self.zoom + (self.view_h as f32 * cy_anchor) + self.cam_y;
+        let sy = (wx + wy) * hh - wz * ELEV_PX * self.zoom * u + (self.view_h as f32 * cy_anchor) + self.cam_y;
         (sx, sy)
     }
 
     pub fn tile_top_diamond(&self, p: GridPos, height: i32) -> [(f32, f32); 4] {
+        let u = self.ui_scale();
         let (cx, cy) = self.world_to_screen(p.x as f32, p.y as f32, height as f32);
-        let hw = TILE_W * 0.5 * self.zoom;
-        let hh = TILE_H * 0.5 * self.zoom;
+        let hw = TILE_W * 0.5 * self.zoom * u;
+        let hh = TILE_H * 0.5 * self.zoom * u;
         [(cx, cy - hh), (cx + hw, cy), (cx, cy + hh), (cx - hw, cy)]
     }
 

@@ -3,6 +3,7 @@ pub mod meta;
 pub mod render;
 pub mod rng;
 pub mod sim;
+pub mod sprites;
 pub mod types;
 
 pub use meta::{MetaNode, MetaSave};
