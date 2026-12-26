@@ -4,11 +4,11 @@ use crate::meta::{MetaNode, MetaSave};
 use crate::rng::Rng;
 use crate::types::*;
 
-pub const SCREEN_W: usize = 1280;
-pub const SCREEN_H: usize = 720;
-pub const TILE_W: f32 = 82.0;
-pub const TILE_H: f32 = 41.0;
-pub const ELEV_PX: f32 = 20.0;
+pub const SCREEN_W: usize = 1920;
+pub const SCREEN_H: usize = 1080;
+pub const TILE_W: f32 = 122.0;
+pub const TILE_H: f32 = 61.0;
+pub const ELEV_PX: f32 = 30.0;
 pub const MAX_WAVES: u32 = 20;
 
 const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
@@ -92,73 +92,73 @@ const CUBE_QUIPS: [&str; 12] = [
     "KEEP IT frosty, UH, YEAH.",
 ];
 
-// Layout rects used identically by simulation hit-testing and renderer (1280x720 HD)
+// Layout rects used identically by simulation hit-testing and renderer (1920x1080 Full HD)
 pub fn top_bar_speed_rect() -> Rect {
-    Rect::new(SCREEN_W as i32 - 184, 18, 76, 42)
+    Rect::new(SCREEN_W as i32 - 260, 26, 108, 60)
 }
 pub fn top_bar_mute_rect() -> Rect {
-    Rect::new(SCREEN_W as i32 - 96, 18, 76, 42)
+    Rect::new(SCREEN_W as i32 - 136, 26, 108, 60)
 }
 pub fn wave_btn_rect() -> Rect {
-    Rect::new(SCREEN_W as i32 - 236, SCREEN_H as i32 - 86, 214, 64)
+    Rect::new(SCREEN_W as i32 - 344, SCREEN_H as i32 - 124, 312, 92)
 }
 pub fn tower_btn_rect(idx: usize) -> Rect {
-    let w = 166;
-    let gap = 14;
+    let w = 248;
+    let gap = 20;
     let total = 4 * w + 3 * gap;
-    let start_x = (SCREEN_W as i32 - total) / 2 - 70;
-    Rect::new(start_x + (idx as i32) * (w + gap), SCREEN_H as i32 - 94, w, 74)
+    let start_x = (SCREEN_W as i32 - total) / 2 - 104;
+    Rect::new(start_x + (idx as i32) * (w + gap), SCREEN_H as i32 - 138, w, 108)
 }
 pub fn sel_upgrade_rect() -> Rect {
-    Rect::new(350, SCREEN_H as i32 - 152, 168, 44)
+    Rect::new(520, SCREEN_H as i32 - 224, 248, 64)
 }
 pub fn sel_sell_rect() -> Rect {
-    Rect::new(532, SCREEN_H as i32 - 152, 152, 44)
+    Rect::new(788, SCREEN_H as i32 - 224, 224, 64)
 }
 pub fn sel_target_rect() -> Rect {
-    Rect::new(698, SCREEN_H as i32 - 152, 168, 44)
+    Rect::new(1032, SCREEN_H as i32 - 224, 248, 64)
 }
 pub fn card_rect(idx: usize, count: usize) -> Rect {
-    let w = 310;
-    let h = 310;
-    let gap = 32;
+    let w = 456;
+    let h = 456;
+    let gap = 46;
     let total = (count as i32) * w + (count.saturating_sub(1) as i32) * gap;
     let start_x = (SCREEN_W as i32 - total) / 2;
-    let y = 224;
+    let y = 330;
     Rect::new(start_x + (idx as i32) * (w + gap), y, w, h)
 }
 pub fn title_play_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 460) / 2, 548, 220, 68)
+    Rect::new((SCREEN_W as i32 - 680) / 2, 814, 324, 98)
 }
 pub fn title_tech_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 460) / 2 + 240, 548, 220, 68)
+    Rect::new((SCREEN_W as i32 - 680) / 2 + 356, 814, 324, 98)
 }
 pub fn tech_node_rect(idx: usize) -> Rect {
     let col = (idx % 3) as i32;
     let row = (idx / 3) as i32;
-    let w = 320;
-    let h = 152;
-    let gx = 26;
-    let gy = 26;
+    let w = 476;
+    let h = 224;
+    let gx = 36;
+    let gy = 36;
     let start_x = (SCREEN_W as i32 - (3 * w + 2 * gx)) / 2;
-    let start_y = 196;
+    let start_y = 290;
     Rect::new(start_x + col * (w + gx), start_y + row * (h + gy), w, h)
 }
 pub fn tech_back_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 240) / 2, 580, 240, 62)
+    Rect::new((SCREEN_W as i32 - 350) / 2, 864, 350, 88)
 }
 pub fn branch_rect(idx: usize) -> Rect {
-    let w = 360;
-    let h = 256;
-    let gap = 44;
+    let w = 528;
+    let h = 380;
+    let gap = 64;
     let start_x = (SCREEN_W as i32 - (2 * w + gap)) / 2;
-    Rect::new(start_x + (idx as i32) * (w + gap), 248, w, h)
+    Rect::new(start_x + (idx as i32) * (w + gap), 368, w, h)
 }
 pub fn end_retry_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 490) / 2, 474, 232, 66)
+    Rect::new((SCREEN_W as i32 - 720) / 2, 704, 342, 96)
 }
 pub fn end_tech_rect() -> Rect {
-    Rect::new((SCREEN_W as i32 - 490) / 2 + 258, 474, 232, 66)
+    Rect::new((SCREEN_W as i32 - 720) / 2 + 378, 704, 342, 96)
 }
 
 impl Game {
@@ -264,8 +264,8 @@ impl Game {
         self.hover_tile = None;
         self.spawn_timer = 0.0;
         self.next_id = 1;
-        self.cam_x = -24.0;
-        self.cam_y = -68.0;
+        self.cam_x = -36.0;
+        self.cam_y = -100.0;
         self.zoom = 1.15;
         self.shake = 0.0;
         self.cube_hop = 0.0;
@@ -526,8 +526,8 @@ impl Game {
                 self.zoom = (self.zoom + input.scroll * 0.08).clamp(0.55, 1.85);
             }
             if input.key_center {
-                self.cam_x = -24.0;
-                self.cam_y = -68.0;
+                self.cam_x = -36.0;
+                self.cam_y = -100.0;
                 self.zoom = 1.15;
             }
         }
