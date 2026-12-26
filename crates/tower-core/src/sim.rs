@@ -1,8 +1,13 @@
 use std::collections::HashMap;
 
+use crate::math3d::{ray_aabb, Camera3D, Vec3};
 use crate::meta::{MetaNode, MetaSave};
 use crate::rng::Rng;
 use crate::types::*;
+
+pub fn tile_top_y(height: i32) -> f32 {
+    0.45 + (height as f32) * 0.42
+}
 
 pub const SCREEN_W: usize = 1920;
 pub const SCREEN_H: usize = 1080;
@@ -21,6 +26,7 @@ pub struct Game {
     pub view_w: usize,
     pub view_h: usize,
 
+    pub camera: Camera3D,
     pub cam_x: f32,
     pub cam_y: f32,
     pub zoom: f32,
@@ -62,6 +68,7 @@ pub struct Game {
     pub selected_build: Option<TowerKind>,
     pub selected_tower: Option<u32>,
     pub hover_tile: Option<GridPos>,
+    pub use_external_ui: bool,
 
     // Spawn queue: (lane_index, enemy_kind, delay_until_next)
     spawn_queue: Vec<(usize, EnemyKind, f32)>,
@@ -136,6 +143,7 @@ impl Game {
                 self.cam_x = -20.0 * s;
                 self.cam_y = -110.0 * s;
                 self.zoom = 0.92;
+                self.camera.distance = self.camera.distance.max(16.8);
             } else {
                 self.cam_x = -36.0 * s;
                 self.cam_y = -100.0 * s;
@@ -343,6 +351,7 @@ impl Game {
             time: 0.0,
             view_w: SCREEN_W,
             view_h: SCREEN_H,
+            camera: Camera3D::default(),
             cam_x: -36.0,
             cam_y: -100.0,
             zoom: 1.15,
@@ -378,6 +387,7 @@ impl Game {
             selected_build: Some(TowerKind::Ballista),
             selected_tower: None,
             hover_tile: None,
+            use_external_ui: false,
             spawn_queue: Vec::new(),
             spawn_timer: 0.0,
             next_id: 1,
@@ -440,6 +450,13 @@ impl Game {
         self.hover_tile = None;
         self.spawn_timer = 0.0;
         self.next_id = 1;
+        self.camera = Camera3D {
+            target: Vec3::new(1.6, 0.45, 0.6),
+            yaw: 0.7854,
+            pitch: 0.74,
+            distance: if self.is_portrait() { 17.2 } else { 13.0 },
+            fov_y: 0.64,
+        };
         if self.is_portrait() {
             self.cam_x = -20.0;
             self.cam_y = -110.0;
@@ -451,6 +468,7 @@ impl Game {
         }
         self.shake = 0.0;
         self.cube_hop = 0.0;
+        self.cube_angle = 0.52;
         self.cube_cooldown = 0.5;
         self.cube_flash = 0.0;
         self.cube_hurt_timer = 0.0;
@@ -583,21 +601,24 @@ impl Game {
     }
 
     pub fn pick_tile(&self, mx: f32, my: f32) -> Option<GridPos> {
-        // Test front-to-back so elevated foreground tiles win cleanly
-        let mut sorted: Vec<(GridPos, i32)> =
-            self.tiles.iter().map(|(p, t)| (*p, t.height)).collect();
-        sorted.sort_by(|a, b| {
-            (b.0.x + b.0.y)
-                .cmp(&(a.0.x + a.0.y))
-                .then(b.1.cmp(&a.1))
-        });
-        for (p, h) in sorted {
-            let d = self.tile_top_diamond(p, h);
-            if point_in_diamond(mx, my, d) {
-                return Some(p);
+        let (orig, dir) = self.camera.screen_ray(
+            mx,
+            my,
+            self.view_w.max(1) as f32,
+            self.view_h.max(1) as f32,
+        );
+        let mut best: Option<(GridPos, f32)> = None;
+        for (p, tile) in &self.tiles {
+            let top_y = tile_top_y(tile.height);
+            let min = Vec3::new(p.x as f32 - 0.5, -0.45, p.y as f32 - 0.5);
+            let max = Vec3::new(p.x as f32 + 0.5, top_y, p.y as f32 + 0.5);
+            if let Some(t) = ray_aabb(orig, dir, min, max) {
+                if best.map(|b| t < b.1).unwrap_or(true) {
+                    best = Some((*p, t));
+                }
             }
         }
-        None
+        best.map(|b| b.0)
     }
 
     pub fn take_sfx(&mut self) -> Vec<Sfx> {
@@ -698,28 +719,43 @@ impl Game {
             self.cube_quip_timer = (self.cube_quip_timer - dt_ui).max(0.0);
         }
 
-        // Camera controls (work in every active phase)
-        if self.phase != Phase::Title {
-            let pan_speed = 360.0 * dt_ui;
-            self.cam_x -= input.pan_x * pan_speed;
-            self.cam_y -= input.pan_y * pan_speed;
+        // True 3D perspective camera controls (pan relative to camera yaw, orbit, pitch, zoom)
+        if self.phase == Phase::Title {
+            self.camera.yaw = 0.7854 + (self.time * 0.16).sin() * 0.28;
+        } else {
+            self.camera.yaw += input.orbit_delta;
+            self.camera.pitch = (self.camera.pitch + input.pitch_delta).clamp(0.40, 1.22);
+
+            // Forward & right vectors on XZ ground plane
+            let fwd_x = -self.camera.yaw.cos();
+            let fwd_z = -self.camera.yaw.sin();
+            let right_x = -fwd_z;
+            let right_z = fwd_x;
+
+            let key_speed = 7.5 * dt_ui * (self.camera.distance / 13.0);
+            let kx = input.pan_x;
+            let ky = -input.pan_y;
+            self.camera.target.x += (right_x * kx + fwd_x * ky) * key_speed;
+            self.camera.target.z += (right_z * kx + fwd_z * ky) * key_speed;
+
             if input.right_down {
-                self.cam_x += input.drag_dx;
-                self.cam_y += input.drag_dy;
+                let drag_scale = (self.camera.distance / (self.view_h.max(320) as f32)) * 1.35;
+                let dx = -input.drag_dx * drag_scale;
+                let dy = input.drag_dy * drag_scale;
+                self.camera.target.x += right_x * dx + fwd_x * dy;
+                self.camera.target.z += right_z * dx + fwd_z * dy;
             }
-            if input.scroll.abs() > 0.01 {
-                self.zoom = (self.zoom + input.scroll * 0.08).clamp(0.55, 1.85);
+            if input.scroll.abs() > 0.005 {
+                self.camera.distance = (self.camera.distance - input.scroll * 1.15).clamp(6.2, 27.0);
             }
+            self.camera.target.x = self.camera.target.x.clamp(-24.0, 24.0);
+            self.camera.target.z = self.camera.target.z.clamp(-24.0, 24.0);
+
             if input.key_center {
-                if self.is_portrait() {
-                    self.cam_x = -20.0;
-                    self.cam_y = -110.0;
-                    self.zoom = 0.92;
-                } else {
-                    self.cam_x = -36.0;
-                    self.cam_y = -100.0;
-                    self.zoom = 1.15;
-                }
+                self.camera.target = Vec3::new(1.6, 0.45, 0.6);
+                self.camera.yaw = 0.7854;
+                self.camera.pitch = 0.74;
+                self.camera.distance = if self.is_portrait() { 17.2 } else { 13.0 };
             }
         }
 
@@ -731,8 +767,8 @@ impl Game {
             return;
         }
 
-        // Top bar clicks
-        if input.left_click && self.phase != Phase::Title {
+        // Top bar clicks (only when using legacy internal 2D rects)
+        if input.left_click && !self.use_external_ui && self.phase != Phase::Title {
             if self.top_bar_speed_rect().contains(input.mouse_x, input.mouse_y) {
                 self.cycle_speed();
                 return;
@@ -967,36 +1003,38 @@ impl Game {
             return;
         }
 
-        // Check bottom HUD buttons first
-        if self.phase == Phase::Build && self.wave_btn_rect().contains(input.mouse_x, input.mouse_y) {
-            self.start_next_wave();
-            return;
-        }
-        for i in 0..4 {
-            if self.tower_btn_rect(i).contains(input.mouse_x, input.mouse_y) {
-                if self.unlocked_towers[i] {
-                    self.selected_build = Some(TowerKind::ALL[i]);
-                    self.selected_tower = None;
-                }
+        // Check bottom HUD buttons first (only when not using external HUD)
+        if !self.use_external_ui {
+            if self.phase == Phase::Build && self.wave_btn_rect().contains(input.mouse_x, input.mouse_y) {
+                self.start_next_wave();
                 return;
             }
-        }
-        if self.selected_tower.is_some() {
-            if self.sel_upgrade_rect().contains(input.mouse_x, input.mouse_y) {
-                self.upgrade_selected();
-                return;
-            }
-            if self.sel_sell_rect().contains(input.mouse_x, input.mouse_y) {
-                self.sell_selected();
-                return;
-            }
-            if self.sel_target_rect().contains(input.mouse_x, input.mouse_y) {
-                if let Some(id) = self.selected_tower {
-                    if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
-                        t.target_mode = t.target_mode.next();
+            for i in 0..4 {
+                if self.tower_btn_rect(i).contains(input.mouse_x, input.mouse_y) {
+                    if self.unlocked_towers[i] {
+                        self.selected_build = Some(TowerKind::ALL[i]);
+                        self.selected_tower = None;
                     }
+                    return;
                 }
-                return;
+            }
+            if self.selected_tower.is_some() {
+                if self.sel_upgrade_rect().contains(input.mouse_x, input.mouse_y) {
+                    self.upgrade_selected();
+                    return;
+                }
+                if self.sel_sell_rect().contains(input.mouse_x, input.mouse_y) {
+                    self.sell_selected();
+                    return;
+                }
+                if self.sel_target_rect().contains(input.mouse_x, input.mouse_y) {
+                    if let Some(id) = self.selected_tower {
+                        if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
+                            t.target_mode = t.target_mode.next();
+                        }
+                    }
+                    return;
+                }
             }
         }
 
@@ -2028,15 +2066,403 @@ impl Game {
         }
         out
     }
+
+    /// Execute a direct HUD action from the UI layer.
+    pub fn ui_action(&mut self, action: u32, arg: u32) {
+        match action {
+            // 1: Start / New Run
+            1 => self.start_new_run(),
+            // 2: Open Tech Tree
+            2 => {
+                self.prev_phase = self.phase;
+                self.phase = Phase::TechTree;
+            }
+            // 3: Close Tech Tree -> Title
+            3 => {
+                self.phase = Phase::Title;
+            }
+            // 4: Buy Meta Node `arg`
+            4 => {
+                if let Some(&node) = MetaNode::ALL.get(arg as usize) {
+                    if self.meta.buy(node) {
+                        self.sfx_queue.push(Sfx::Upgrade);
+                    }
+                }
+            }
+            // 5: Select Build Tower `arg` (0..4), or toggle off if already selected
+            5 => {
+                let idx = arg as usize;
+                if idx < 4 && self.unlocked_towers[idx] {
+                    let kind = TowerKind::ALL[idx];
+                    if self.selected_build == Some(kind) {
+                        self.selected_build = None;
+                    } else {
+                        self.selected_build = Some(kind);
+                        self.selected_tower = None;
+                    }
+                }
+            }
+            // 6: Start Next Wave
+            6 => self.start_next_wave(),
+            // 7: Upgrade Selected Tower
+            7 => {
+                let _ = self.upgrade_selected();
+            }
+            // 8: Sell Selected Tower
+            8 => {
+                let _ = self.sell_selected();
+            }
+            // 9: Cycle Target Mode on Selected Tower
+            9 => {
+                if let Some(id) = self.selected_tower {
+                    if let Some(t) = self.towers.iter_mut().find(|t| t.id == id) {
+                        t.target_mode = t.target_mode.next();
+                    }
+                }
+            }
+            // 10: Pick Draft Card `arg`
+            10 => {
+                let i = arg as usize;
+                if self.phase == Phase::DraftCard && i < self.card_choices.len() {
+                    let card = self.card_choices[i].clone();
+                    self.apply_card(card.id);
+                    self.card_choices.clear();
+                    self.sfx_queue.push(Sfx::Card);
+                    self.generate_expand_choices();
+                    self.phase = Phase::ExpandPath;
+                }
+            }
+            // 11: Pick Expand Path `arg`
+            11 => {
+                let i = arg as usize;
+                if self.phase == Phase::ExpandPath && i < self.expand_choices.len() {
+                    let choice = self.expand_choices[i].clone();
+                    self.apply_expand(&choice);
+                    self.expand_choices.clear();
+                    self.sfx_queue.push(Sfx::Expand);
+                    self.phase = Phase::Build;
+                    if choice.split {
+                        self.say_quip("WHOA. FORKED LANE. MORE GOLD.");
+                    }
+                }
+            }
+            // 12: Pick Lv 3 Branch `arg` (0 = A, 1 = B)
+            12 => {
+                if self.phase == Phase::ChooseBranch {
+                    let br = if arg == 0 { TowerBranch::A } else { TowerBranch::B };
+                    if let Some(tid) = self.branch_tower_id.take() {
+                        let mut burst_pos = None;
+                        if let Some(t) = self.towers.iter_mut().find(|t| t.id == tid) {
+                            t.branch = br;
+                            burst_pos = Some((t.pos.x as f32, t.pos.y as f32, t.height as f32 + 1.0));
+                        }
+                        if let Some((bx, by, bz)) = burst_pos {
+                            self.spawn_burst(bx, by, bz, 20, 0xFFF5_9E0B);
+                        }
+                    }
+                    self.sfx_queue.push(Sfx::Card);
+                    self.phase = self.prev_phase;
+                }
+            }
+            // 13: Cycle Speed 1x / 2x / 3x
+            13 => self.cycle_speed(),
+            // 14: Toggle Mute
+            14 => self.muted = !self.muted,
+            // 15: Orbit Camera 45 deg (`arg == 0` -> left, `arg == 1` -> right, `arg == 2` -> reset)
+            15 => match arg {
+                0 => self.camera.yaw -= std::f32::consts::FRAC_PI_4,
+                1 => self.camera.yaw += std::f32::consts::FRAC_PI_4,
+                _ => {
+                    self.camera.target = Vec3::new(1.6, 0.45, 0.6);
+                    self.camera.yaw = 0.7854;
+                    self.camera.pitch = 0.74;
+                    self.camera.distance = if self.is_portrait() { 17.2 } else { 13.0 };
+                }
+            },
+            // 99: Demo showcase helper for visual verification screenshots
+            99 => {
+                self.start_new_run();
+                self.unlocked_towers = [true, true, true, false];
+                self.gold = 350;
+                let _ = self.try_build_tower(TowerKind::Ballista, GridPos::new(2, -1));
+                let _ = self.try_build_tower(TowerKind::Prism, GridPos::new(2, 1));
+            }
+            _ => {}
+        }
+    }
+
+    /// Serialize compact HUD & 3D-projected world-overlay state to JSON (zero external crates).
+    pub fn hud_json(&self) -> String {
+        let vw = self.view_w.max(1) as f32;
+        let vh = self.view_h.max(1) as f32;
+        let vp = self.camera.view_proj(vw / vh, Vec3::default());
+
+        let phase_str = match self.phase {
+            Phase::Title => "title",
+            Phase::TechTree => "tech",
+            Phase::Build => "build",
+            Phase::Wave => "wave",
+            Phase::DraftCard => "card",
+            Phase::ExpandPath => "expand",
+            Phase::ChooseBranch => "branch",
+            Phase::GameOver => "gameover",
+            Phase::Victory => "victory",
+        };
+
+        let sel_build_idx: i32 = match self.selected_build {
+            Some(TowerKind::Ballista) => 0,
+            Some(TowerKind::Mortar) => 1,
+            Some(TowerKind::Prism) => 2,
+            Some(TowerKind::Shredder) => 3,
+            None => -1,
+        };
+
+        let mut s = String::with_capacity(2048);
+        s.push_str(&format!(
+            "{{\"phase\":\"{}\",\"wave\":{},\"maxWaves\":{},\"gold\":{},\"hp\":{},\"maxHp\":{},\"kills\":{},\"lanes\":{},\"speed\":{},\"muted\":{},\"lv\":{},\"xp\":{},\"xpNext\":{},\"biome\":\"{}\",\"nextWave\":\"{}\",\"shards\":{},\"runShards\":{},\"bestWave\":{},\"selBuild\":{}",
+            phase_str,
+            self.wave,
+            MAX_WAVES,
+            self.gold,
+            self.keep_hp,
+            self.keep_max_hp,
+            self.kills,
+            self.lanes.len(),
+            self.speed_mult,
+            self.muted,
+            self.run_level,
+            self.xp,
+            self.xp_next,
+            self.biome().name(),
+            esc_json(&self.next_wave_summary()),
+            self.meta.shards,
+            self.run_shards,
+            self.meta.best_wave,
+            sel_build_idx,
+        ));
+
+        // 4 buildable tower slots
+        s.push_str(",\"towers\":[");
+        for (i, kind) in TowerKind::ALL.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"name\":\"{}\",\"desc\":\"{}\",\"cost\":{},\"unlocked\":{}}}",
+                kind.name(),
+                kind.short_desc(),
+                self.tower_cost(*kind),
+                self.unlocked_towers[i]
+            ));
+        }
+        s.push(']');
+
+        // Selected tower inspector
+        s.push_str(",\"selTower\":");
+        if let Some(tid) = self.selected_tower {
+            if let Some(t) = self.towers.iter().find(|t| t.id == tid) {
+                let ucost = self.upgrade_cost(t);
+                let refund = (t.invested as f32 * 0.72) as i32;
+                let dmg = self.tower_damage_for(t);
+                let rng = self.tower_range_for(t);
+                let br_name = t.branch.label(t.kind);
+                s.push_str(&format!(
+                    "{{\"name\":\"{}\",\"lv\":{},\"branch\":\"{}\",\"kills\":{},\"dmg\":{:.0},\"rng\":{:.1},\"upCost\":{},\"sellGold\":{},\"mode\":\"{}\"}}",
+                    t.kind.name(),
+                    t.level,
+                    br_name,
+                    t.kills,
+                    dmg,
+                    rng,
+                    ucost,
+                    refund,
+                    t.target_mode.label()
+                ));
+            } else {
+                s.push_str("null");
+            }
+        } else {
+            s.push_str("null");
+        }
+
+        // Hover tile 3D projected high-ground tooltip
+        s.push_str(",\"hoverTip\":");
+        if let (Some(kind), Some(pos)) = (self.selected_build, self.hover_tile) {
+            if let Some(tile) = self.tiles.get(&pos) {
+                let valid = (tile.kind == TileKind::Grass || tile.kind == TileKind::Pine)
+                    && !self.towers.iter().any(|t| t.pos == pos);
+                if valid {
+                    let wy = tile_top_y(tile.height) + 0.35;
+                    if let Some((sx, sy, _)) = vp.project_point(Vec3::new(pos.x as f32, wy, pos.y as f32), vw, vh) {
+                        let bonus = (tile.height.max(0) as f32 * self.mods.elev_bonus * 100.0).round() as i32;
+                        let rng = self.tower_range(kind, tile.height, 1);
+                        s.push_str(&format!(
+                            "{{\"x\":{:.1},\"y\":{:.1},\"h\":{},\"bonus\":{},\"rng\":{:.1}}}",
+                            sx / vw,
+                            sy / vh,
+                            tile.height,
+                            bonus,
+                            rng
+                        ));
+                    } else {
+                        s.push_str("null");
+                    }
+                } else {
+                    s.push_str("null");
+                }
+            } else {
+                s.push_str("null");
+            }
+        } else {
+            s.push_str("null");
+        }
+
+        // The Cube 3D projected speech bubble
+        s.push_str(",\"quip\":");
+        if self.cube_quip_timer > 0.0 && matches!(self.phase, Phase::Build | Phase::Wave) {
+            let cy = tile_top_y(3) + 1.15;
+            if let Some((sx, sy, _)) = vp.project_point(Vec3::new(0.0, cy, 0.0), vw, vh) {
+                s.push_str(&format!(
+                    "{{\"x\":{:.3},\"y\":{:.3},\"text\":\"{}\"}}",
+                    sx / vw,
+                    sy / vh,
+                    esc_json(&self.cube_quip)
+                ));
+            } else {
+                s.push_str("null");
+            }
+        } else {
+            s.push_str("null");
+        }
+
+        // Draft cards
+        s.push_str(",\"cards\":[");
+        for (i, c) in self.card_choices.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"title\":\"{}\",\"sub\":\"{}\",\"stat\":\"{}\",\"accent\":\"#{:06X}\"}}",
+                esc_json(c.title),
+                esc_json(c.subtitle),
+                esc_json(c.stat_line),
+                c.accent & 0x00FF_FFFF
+            ));
+        }
+        s.push(']');
+
+        // Expand choices
+        s.push_str(",\"expands\":[");
+        for (i, ch) in self.expand_choices.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"label\":\"{}\",\"detail\":\"{}\",\"split\":{}}}",
+                esc_json(&ch.label),
+                esc_json(&ch.detail),
+                ch.split
+            ));
+        }
+        s.push(']');
+
+        // Lv 3 Branch choices
+        s.push_str(",\"branches\":");
+        if self.phase == Phase::ChooseBranch {
+            let kind = self
+                .branch_tower_id
+                .and_then(|id| self.towers.iter().find(|t| t.id == id))
+                .map(|t| t.kind)
+                .unwrap_or(TowerKind::Ballista);
+            s.push_str(&format!(
+                "[{{\"name\":\"{}\",\"desc\":\"{}\"}},{{\"name\":\"{}\",\"desc\":\"{}\"}}]",
+                TowerBranch::A.label(kind),
+                TowerBranch::A.desc(kind),
+                TowerBranch::B.label(kind),
+                TowerBranch::B.desc(kind)
+            ));
+        } else {
+            s.push_str("[]");
+        }
+
+        // Tech tree nodes
+        s.push_str(",\"metaNodes\":[");
+        for (i, node) in MetaNode::ALL.iter().enumerate() {
+            if i > 0 {
+                s.push(',');
+            }
+            s.push_str(&format!(
+                "{{\"name\":\"{}\",\"desc\":\"{}\",\"rank\":{},\"cost\":{},\"accent\":\"#{:06X}\"}}",
+                node.name(),
+                node.desc(),
+                self.meta.rank(*node),
+                self.meta.cost(*node),
+                node.accent() & 0x00FF_FFFF
+            ));
+        }
+        s.push(']');
+
+        // Damaged / Boss enemy 3D projected health bars
+        s.push_str(",\"hpBars\":[");
+        let mut first_b = true;
+        for e in &self.enemies {
+            if e.hp < e.max_hp || e.kind == EnemyKind::Dracula {
+                let head_h = if e.kind == EnemyKind::Dracula { 1.15 } else { 0.68 };
+                let wy = 0.45 + e.z * 0.42 + head_h;
+                if let Some((sx, sy, _)) = vp.project_point(Vec3::new(e.x, wy, e.y), vw, vh) {
+                    if !first_b {
+                        s.push(',');
+                    }
+                    first_b = false;
+                    s.push_str(&format!(
+                        "[{:.3},{:.3},{:.3},{}]",
+                        sx / vw,
+                        sy / vh,
+                        (e.hp / e.max_hp).clamp(0.0, 1.0),
+                        if e.kind == EnemyKind::Dracula { 1 } else { 0 }
+                    ));
+                }
+            }
+        }
+        s.push(']');
+
+        // Floating combat numbers projected in 3D
+        s.push_str(",\"floats\":[");
+        let mut first_f = true;
+        for f in &self.floats {
+            let wy = 0.45 + f.z * 0.42;
+            if let Some((sx, sy, _)) = vp.project_point(Vec3::new(f.x, wy, f.y), vw, vh) {
+                if !first_f {
+                    s.push(',');
+                }
+                first_f = false;
+                let a = (f.life / f.max_life).clamp(0.0, 1.0);
+                s.push_str(&format!(
+                    "[{:.3},{:.3},\"{}\",\"#{:06X}\",{:.2}]",
+                    sx / vw,
+                    sy / vh,
+                    esc_json(&f.text),
+                    f.color & 0x00FF_FFFF,
+                    a
+                ));
+            }
+        }
+        s.push_str("],\"enemiesLeft\":");
+        s.push_str(&format!("{}", self.enemies.len() + self.spawn_queue.len()));
+        s.push('}');
+        s
+    }
 }
 
-fn point_in_diamond(px: f32, py: f32, d: [(f32, f32); 4]) -> bool {
-    // Center of diamond is midpoint of opposing vertices
-    let cx = (d[0].0 + d[2].0) * 0.5;
-    let cy = (d[0].1 + d[2].1) * 0.5;
-    let hw = ((d[1].0 - d[3].0) * 0.5).abs().max(0.001);
-    let hh = ((d[2].1 - d[0].1) * 0.5).abs().max(0.001);
-    let dx = (px - cx).abs() / hw;
-    let dy = (py - cy).abs() / hh;
-    dx + dy <= 1.0
+fn esc_json(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push(' '),
+            _ => out.push(c),
+        }
+    }
+    out
 }

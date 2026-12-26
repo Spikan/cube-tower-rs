@@ -1,14 +1,16 @@
-pub mod font;
+pub mod math3d;
+pub mod meshes;
 pub mod meta;
-pub mod render;
 pub mod rng;
+pub mod scene;
 pub mod sim;
-pub mod sprites;
 pub mod types;
 
+pub use math3d::{ray_aabb, Camera3D, Mat4, Vec3};
+pub use meshes::{build_all_meshes, MeshData, MeshId};
 pub use meta::{MetaNode, MetaSave};
-pub use render::{render_game, Canvas};
-pub use sim::{Game, SCREEN_H, SCREEN_W};
+pub use scene::{Scene3D, INSTANCE_FLOATS, LIGHT_FLOATS, MAX_POINT_LIGHTS};
+pub use sim::{tile_top_y, Game, SCREEN_H, SCREEN_W};
 pub use types::*;
 
 #[cfg(test)]
@@ -45,34 +47,25 @@ mod tests {
     }
 
     #[test]
-    fn render_produces_non_empty_frame() {
+    fn meshes_and_3d_scene_pack_cleanly() {
+        let meshes = build_all_meshes();
+        assert_eq!(meshes.len(), MeshId::COUNT);
+        for (i, m) in meshes.iter().enumerate() {
+            assert!(!m.verts.is_empty(), "mesh {} empty verts", i);
+            assert!(!m.indices.is_empty(), "mesh {} empty indices", i);
+        }
         let mut g = Game::new(1);
         g.start_new_run();
         let _ = g.try_build_tower(TowerKind::Ballista, GridPos::new(2, -1));
-        g.selected_tower = Some(g.towers[0].id);
-        let mut c = Canvas::new(SCREEN_W, SCREEN_H);
-        render_game(&g, &mut c);
-        assert!(c.buf.iter().any(|&p| p != c.buf[0]));
-        if let Ok(path) = std::env::var("DUMP_PREVIEW_PPM") {
-            let mut out = format!("P6\n{} {}\n255\n", c.w, c.h).into_bytes();
-            for p in &c.buf {
-                out.push(((p >> 16) & 0xFF) as u8);
-                out.push(((p >> 8) & 0xFF) as u8);
-                out.push((p & 0xFF) as u8);
-            }
-            std::fs::write(path, out).unwrap();
-        }
-        if let Ok(path) = std::env::var("DUMP_PORTRAIT_PPM") {
-            g.set_viewport(1080, 1920);
-            c.resize(1080, 1920);
-            render_game(&g, &mut c);
-            let mut out = format!("P6\n{} {}\n255\n", c.w, c.h).into_bytes();
-            for p in &c.buf {
-                out.push(((p >> 16) & 0xFF) as u8);
-                out.push(((p >> 8) & 0xFF) as u8);
-                out.push((p & 0xFF) as u8);
-            }
-            std::fs::write(path, out).unwrap();
-        }
+        let mut scene = Scene3D::new();
+        scene.build(&g);
+        let total_instances: usize = scene
+            .mesh_instances
+            .iter()
+            .map(|v| v.len() / INSTANCE_FLOATS)
+            .sum();
+        assert!(total_instances > 20);
+        let hud = g.hud_json();
+        assert!(hud.contains("\"phase\":\"build\""));
     }
 }

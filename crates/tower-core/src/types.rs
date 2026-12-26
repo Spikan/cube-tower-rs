@@ -459,6 +459,8 @@ pub struct InputState {
     pub scroll: f32,
     pub pan_x: f32,
     pub pan_y: f32,
+    pub orbit_delta: f32,
+    pub pitch_delta: f32,
     pub key_1: bool,
     pub key_2: bool,
     pub key_3: bool,

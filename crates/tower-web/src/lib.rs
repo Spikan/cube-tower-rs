@@ -1,10 +1,14 @@
 use std::collections::VecDeque;
-use tower_core::{render_game, Canvas, Game, InputState, Sfx, SCREEN_H, SCREEN_W};
+use tower_core::{
+    build_all_meshes, Game, InputState, MeshData, MeshId, Scene3D, Sfx, INSTANCE_FLOATS,
+    LIGHT_FLOATS,
+};
 
 struct WebState {
     game: Game,
-    canvas: Canvas,
-    rgba: Vec<u8>,
+    scene: Scene3D,
+    meshes: Vec<MeshData>,
+    hud_bytes: Vec<u8>,
     sfx_pending: VecDeque<i32>,
 }
 
@@ -14,10 +18,13 @@ fn state_mut() -> &'static mut WebState {
     unsafe {
         let ptr = std::ptr::addr_of_mut!(STATE);
         if (*ptr).is_none() {
+            let mut game = Game::new(0xC0BE_70AE_2026);
+            game.use_external_ui = true;
             *ptr = Some(WebState {
-                game: Game::new(0xC0BE_70AE_2026),
-                canvas: Canvas::new(SCREEN_W, SCREEN_H),
-                rgba: vec![255; SCREEN_W * SCREEN_H * 4],
+                game,
+                scene: Scene3D::new(),
+                meshes: build_all_meshes(),
+                hud_bytes: Vec::with_capacity(4096),
                 sfx_pending: VecDeque::with_capacity(32),
             });
         }
@@ -50,27 +57,47 @@ fn sfx_code(s: Sfx) -> i32 {
 pub extern "C" fn init(seed: u32) {
     let st = state_mut();
     st.game = Game::new((seed as u64) ^ 0x9E37_79B9_7F4A_7C15);
+    st.game.use_external_ui = true;
     st.sfx_pending.clear();
+    st.scene.build(&st.game);
+    st.hud_bytes = st.game.hud_json().into_bytes();
 }
 
 #[no_mangle]
 pub extern "C" fn set_viewport(w: usize, h: usize) {
     let st = state_mut();
-    let w = w.clamp(320, 2560);
-    let h = h.clamp(320, 2560);
-    st.game.set_viewport(w, h);
-    st.canvas.resize(w, h);
-    st.rgba.resize(w * h * 4, 255);
+    st.game.set_viewport(w.clamp(320, 3840), h.clamp(320, 3840));
 }
 
 #[no_mangle]
-pub extern "C" fn screen_w() -> usize {
-    state_mut().canvas.w
+pub extern "C" fn ui_action(action: u32, arg: u32) {
+    let st = state_mut();
+    st.game.ui_action(action, arg);
 }
 
 #[no_mangle]
-pub extern "C" fn screen_h() -> usize {
-    state_mut().canvas.h
+pub extern "C" fn mesh_count() -> usize {
+    MeshId::COUNT
+}
+
+#[no_mangle]
+pub extern "C" fn mesh_verts_ptr(id: usize) -> *const f32 {
+    state_mut().meshes[id].verts.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn mesh_verts_len(id: usize) -> usize {
+    state_mut().meshes[id].verts.len()
+}
+
+#[no_mangle]
+pub extern "C" fn mesh_indices_ptr(id: usize) -> *const u16 {
+    state_mut().meshes[id].indices.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn mesh_indices_len(id: usize) -> usize {
+    state_mut().meshes[id].indices.len()
 }
 
 #[no_mangle]
@@ -83,6 +110,8 @@ pub extern "C" fn step(
     scroll: f32,
     pan_x: f32,
     pan_y: f32,
+    orbit_delta: f32,
+    pitch_delta: f32,
     flags: u32,
 ) {
     let st = state_mut();
@@ -99,6 +128,8 @@ pub extern "C" fn step(
         scroll,
         pan_x,
         pan_y,
+        orbit_delta,
+        pitch_delta,
         key_1: bit(4),
         key_2: bit(5),
         key_3: bit(6),
@@ -124,26 +155,53 @@ pub extern "C" fn step(
         }
     }
 
-    render_game(&st.game, &mut st.canvas);
-
-    // Convert 0xAARRGGBB -> [R, G, B, 255] for HTML5 ImageData
-    for (i, &px) in st.canvas.buf.iter().enumerate() {
-        let o = i * 4;
-        st.rgba[o] = ((px >> 16) & 0xFF) as u8;
-        st.rgba[o + 1] = ((px >> 8) & 0xFF) as u8;
-        st.rgba[o + 2] = (px & 0xFF) as u8;
-        st.rgba[o + 3] = 255;
-    }
+    st.scene.build(&st.game);
+    st.hud_bytes = st.game.hud_json().into_bytes();
 }
 
 #[no_mangle]
-pub extern "C" fn rgba_ptr() -> *const u8 {
-    state_mut().rgba.as_ptr()
+pub extern "C" fn globals_ptr() -> *const f32 {
+    state_mut().scene.globals.as_ptr()
 }
 
 #[no_mangle]
-pub extern "C" fn rgba_len() -> usize {
-    state_mut().rgba.len()
+pub extern "C" fn globals_len() -> usize {
+    state_mut().scene.globals.len()
+}
+
+#[no_mangle]
+pub extern "C" fn inst_ptr(mesh_id: usize) -> *const f32 {
+    state_mut().scene.mesh_instances[mesh_id].as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn inst_count(mesh_id: usize) -> usize {
+    state_mut().scene.mesh_instances[mesh_id].len() / INSTANCE_FLOATS
+}
+
+#[no_mangle]
+pub extern "C" fn lights_ptr() -> *const f32 {
+    state_mut().scene.lights.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn lights_len() -> usize {
+    state_mut().scene.lights.len()
+}
+
+#[no_mangle]
+pub extern "C" fn light_count() -> usize {
+    state_mut().scene.lights.len() / LIGHT_FLOATS
+}
+
+#[no_mangle]
+pub extern "C" fn hud_ptr() -> *const u8 {
+    state_mut().hud_bytes.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn hud_len() -> usize {
+    state_mut().hud_bytes.len()
 }
 
 #[no_mangle]
